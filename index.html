@@ -1,0 +1,1524 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ZAIN.NET Crypto Futures – Full Final (All indicators merged)</title>
+
+<!-- Lightweight Charts -->
+<script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js">
+// === Filter signal dan search coin ===
+function applyFilters(){
+  const signalFilter = DOM("#signalFilter").value;
+  const searchVal = DOM("#searchCoin").value.trim().toUpperCase();
+
+  document.querySelectorAll(".card").forEach(card=>{
+    const sym = card.getAttribute("data-symbol") || "";
+    const sig = card.getAttribute("data-signal") || "";
+    let show = true;
+
+    if(signalFilter !== "all" && sig !== signalFilter) show = false;
+    if(searchVal && !sym.includes(searchVal)) show = false;
+
+    card.style.display = show ? "" : "none";
+  });
+}
+DOM("#signalFilter").onchange = applyFilters;
+DOM("#searchCoin").onkeyup = applyFilters;
+
+
+// === Filter signal dan search coin ===
+function applyFilters(){
+  const signalFilter = DOM("#signalFilter").value;
+  const searchVal = DOM("#searchCoin").value.trim().toUpperCase();
+
+  document.querySelectorAll(".card").forEach(card=>{
+    const sym = card.getAttribute("data-symbol") || "";
+    const sig = card.getAttribute("data-signal") || "";
+    let show = true;
+
+    if(signalFilter !== "all" && sig !== signalFilter) show = false;
+    if(searchVal && !sym.includes(searchVal)) show = false;
+
+    card.style.display = show ? "" : "none";
+  });
+}
+if(DOM("#signalFilter")) DOM("#signalFilter").onchange = applyFilters;
+if(DOM("#searchCoin")) DOM("#searchCoin").onkeyup = applyFilters;
+
+</script>
+<script>
+/* ===== Clean rebuilt script (Ichimoku identifiers safe) ===== */
+try{
+
+/* -------------------- DOM helpers -------------------- */
+const DOM = sel => document.querySelector(sel);
+const fmt = (n,d=4)=> Number(n).toLocaleString('id-ID',{maximumFractionDigits:d});
+const HIST_KEY = 'zain_full_hist_final_v2';
+const SCRIB_KEY = 'zain_full_scrib_final_v2';
+
+function getHistory(){ try{ return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); }catch(e){ return []; } }
+function appendHistory(entry){ const h = getHistory(); h.push(entry); localStorage.setItem(HIST_KEY, JSON.stringify(h)); updateHiddenHistory(); }
+function updateHiddenHistory(){ const h = getHistory(); const el = DOM('#historyContent'); if(!el) return; if(!h || h.length===0) el.innerText='(history kosong)'; else el.innerText = h.map(it=>`${it.time} • ${it.symbol} • TF ${it.tf} • Result:${it.result}`).join('\n'); }
+function loadScrib(){ DOM('#scrib') && (DOM('#scrib').value = localStorage.getItem(SCRIB_KEY) || ''); }
+loadScrib(); DOM('#scrib') && DOM('#scrib').addEventListener('change', ()=> localStorage.setItem(SCRIB_KEY, DOM('#scrib').value) );
+
+function logLine(msg){ const l = DOM('#log'); if(l){ l.innerText += new Date().toLocaleTimeString() + ' • ' + msg + '\n'; l.scrollTop = l.scrollHeight; } DOM('#scanLog') && (DOM('#scanLog').innerText = msg); console.log(msg); }
+
+/* -------------------- Math helpers / indicators -------------------- */
+function SMA(data,p){ let out=[], s=0; for(let i=0;i<data.length;i++){ s+=data[i]; if(i>=p) s-=data[i-p]; out.push(i>=p-1? s/p : null); } return out; }
+function EMA(data,p){ let out=[], k=2/(p+1), prev=null; for(let i=0;i<data.length;i++){ prev = prev===null ? data[i] : (data[i]-prev)*k + prev; out.push(prev); } return out; }
+function RSI(closes,p=14){ let out=Array(closes.length).fill(null), g=0,l=0; for(let i=1;i<closes.length;i++){ let d=closes[i]-closes[i-1], gg=Math.max(d,0), ll=Math.max(-d,0); if(i<=p){ g+=gg; l+=ll; if(i===p){ let rs=g/Math.max(l,1e-9); out[i]=100-100/(1+rs); } } else { g=(g*(p-1)+gg)/p; l=(l*(p-1)+ll)/p; let rs=g/Math.max(l,1e-9); out[i]=100-100/(1+rs); } } return out; }
+function ATR(highs,lows,closes,p=14){
+  const trs=[]; for(let i=0;i<closes.length;i++){ if(i===0){ trs.push(highs[i]-lows[i]); continue; } const tr = Math.max(highs[i]-lows[i], Math.abs(highs[i]-closes[i-1]), Math.abs(lows[i]-closes[i-1])); trs.push(tr); }
+  const out=[]; let s=0; for(let i=0;i<trs.length;i++){ s+=trs[i]; if(i>=p) s-=trs[i-p]; out.push(i>=p-1? s/p : null); } return out;
+}
+function stochasticK(closes,k=14,d=3){
+  const K=Array(closes.length).fill(null), D=Array(closes.length).fill(null);
+  for(let i=0;i<closes.length;i++){ const start=Math.max(0,i-k+1); const slice=closes.slice(start,i+1); const low=Math.min(...slice); const high=Math.max(...slice); K[i]=(high-low)<1e-9?50:100*(closes[i]-low)/(high-low); }
+  for(let i=0;i<closes.length;i++){ const start=Math.max(0,i-d+1); const slice=K.slice(start,i+1).filter(v=>v!==null); D[i]=slice.length? slice.reduce((a,b)=>a+b,0)/slice.length : null; }
+  return {K,D, sl, tp1, tp2, tp3, rrr1, rrr2, rrr3};
+}
+
+/* New indicators */
+function VWAP(highs,lows,closes,vols){
+  const out=[]; let cumPV=0, cumV=0;
+  for(let i=0;i<closes.length;i++){ const typical = (highs[i]+lows[i]+closes[i])/3; cumPV += typical * (vols[i]||0); cumV += (vols[i]||0); out.push(cumV>0? cumPV/cumV : null); }
+  return out;
+}
+function Bollinger(closes,period=20,mult=2){
+  const mid = SMA(closes,period);
+  return closes.map((c,i)=>{ if(i<period-1) return null; const slice=closes.slice(i-period+1,i+1); const mean = mid[i]; const std = Math.sqrt(slice.reduce((a,b)=>a+Math.pow(b-mean,2),0)/slice.length); return {mid:mean,upper:mean+mult*std,lower:mean-mult*std}; });
+}
+function Ichimoku(highs,lows,closes){
+  const len = closes.length;
+  const conv = Array(len).fill(null), base = Array(len).fill(null), spanA = Array(len).fill(null), spanB = Array(len).fill(null), lagging = Array(len).fill(null);
+  for(let i=0;i<len;i++){
+    const s9 = Math.max(...highs.slice(Math.max(0,i-8),i+1)), l9 = Math.min(...lows.slice(Math.max(0,i-8),i+1));
+    conv[i] = (s9 + l9)/2;
+    const s26 = Math.max(...highs.slice(Math.max(0,i-25),i+1)), l26 = Math.min(...lows.slice(Math.max(0,i-25),i+1));
+    base[i] = (s26 + l26)/2;
+    spanA[i] = (conv[i] !== null && base[i] !== null) ? (conv[i]+base[i])/2 : null;
+    const s52 = Math.max(...highs.slice(Math.max(0,i-51),i+1)), l52 = Math.min(...lows.slice(Math.max(0,i-51),i+1));
+    spanB[i] = (s52 + l52)/2;
+    lagging[i] = (i-26)>=0? closes[i-26] : null;
+  }
+  return {conv,base,spanA,spanB,lagging};
+}
+function VolumeProfile(highs,lows,vols,bins=24){
+  const min = Math.min(...lows), max = Math.max(...highs);
+  const step = (max-min)/(bins||1) || 1;
+  const profile = Array(bins).fill(0);
+  for(let i=0;i<highs.length;i++){ const mid = (highs[i]+lows[i])/2; const idx = Math.min(bins-1, Math.max(0, Math.floor((mid-min)/step))); profile[idx] += vols[i]||0; }
+  return profile.map((v,i)=>({price: min + i*step + step/2, volume: v}));
+}
+
+/* Pattern detection */
+function detectMorningEveningStar(opens, highs, lows, closes){
+  const patterns=[]; const last = closes.length-1; const checkIdx = last-1;
+  if(checkIdx>=2){
+    const o1=opens[checkIdx-2], c1=closes[checkIdx-2], o2=opens[checkIdx-1], c2=closes[checkIdx-1], o3=opens[checkIdx], c3=closes[checkIdx];
+    if(c1 < o1 && Math.abs(c2-o2) < (highs[checkIdx-1]-lows[checkIdx-1])*0.4 && c3 > o3 && c3 > (c1 + (o1-c1)*0.4)) patterns.push({type:'morning_star', idx:checkIdx, price:c3});
+    if(c1 > o1 && Math.abs(c2-o2) < (highs[checkIdx-1]-lows[checkIdx-1])*0.4 && c3 < o3 && c3 < (c1 - (c1-o1)*0.4)) patterns.push({type:'evening_star', idx:checkIdx, price:c3});
+  }
+  return patterns;
+}
+
+function findSwings(highs, lows, lookback=2){
+  const swings=[]; for(let i=lookback;i<highs.length-lookback;i++){ if(highs[i]>highs[i-1] && highs[i]>highs[i+1]) swings.push({type:'high', idx:i, price:highs[i]}); if(lows[i]<lows[i-1] && lows[i]<lows[i+1]) swings.push({type:'low', idx:i, price:lows[i]}); } return swings;
+}
+
+/* -------------------- State & UI -------------------- */
+const storeBySymbol = new Map();
+const signals = new Map();
+let abort=false, autoInterval=null;
+function pillClass(s){ if(s==='long') return 'pill long'; if(s==='short') return 'pill short'; if(s==='queue') return 'pill.queue'; return 'pill neutral'; }
+function riskBadge(label){ if(label==='LOW') return `<span class="risk-low">Low</span>`; if(label==='MED') return `<span class="risk-med">Med</span>`; return `<span class="risk-high">High</span>`; }
+
+/* -------------------- Chart init & series (safe names) -------------------- */
+let chart=null, candleSeries=null, ema34Series=null, ema90Series=null, vwapSeries=null, bbUpper=null, bbMid=null, bbLower=null;
+let ichConvSeries=null, ichBaseSeries=null, ichSpanASeries=null, ichSpanBSeries=null;
+let indicatorChart=null, volumeSeries=null, stochKSeries=null, stochDSeries=null;
+
+function initChartsIfNeeded(){
+  if(!chart){
+    const chartEl = DOM('#chart');
+    chart = LightweightCharts.createChart(chartEl, {
+      width: chartEl.clientWidth, height:360,
+      layout:{backgroundColor:'#071024', textColor:'#cfeefc'}, rightPriceScale:{borderVisible:false}, timeScale:{borderVisible:false}
+    });
+    candleSeries = chart.addCandlestickSeries({ upColor:'#16a34a', downColor:'#ef4444', borderVisible:false, wickUpColor:'#16a34a', wickDownColor:'#ef4444' });
+    ema34Series = chart.addLineSeries({ color:'#38bdf8', lineWidth:2 });
+    ema90Series = chart.addLineSeries({ color:'#06b6d4', lineWidth:2 });
+    vwapSeries = chart.addLineSeries({ color:'#f59e0b', lineWidth:2 });
+    bbUpper = chart.addLineSeries({ color:'#60a5fa', lineWidth:1, lineStyle:2 });
+    bbMid = chart.addLineSeries({ color:'#93c5fd', lineWidth:1, lineStyle:2 });
+    bbLower = chart.addLineSeries({ color:'#60a5fa', lineWidth:1, lineStyle:2 });
+    ichConvSeries = chart.addLineSeries({ color:'#ef4444', lineWidth:1 });
+    ichBaseSeries = chart.addLineSeries({ color:'#10b981', lineWidth:1 });
+    ichSpanASeries = chart.addLineSeries({ color:'#7c3aed', lineWidth:1 });
+    ichSpanBSeries = chart.addLineSeries({ color:'#a78bfa', lineWidth:1 });
+  }
+  if(!indicatorChart){
+    const indEl = DOM('#indicatorChart');
+    indicatorChart = LightweightCharts.createChart(indEl, { width: indEl.clientWidth, height:120, layout:{backgroundColor:'#071024', textColor:'#cfeefc'}, rightPriceScale:{visible:false}, timeScale:{borderVisible:false} });
+    volumeSeries = indicatorChart.addHistogramSeries({ priceFormat:{type:'volume'} });
+    stochKSeries = indicatorChart.addLineSeries({ lineWidth:2 });
+    stochDSeries = indicatorChart.addLineSeries({ lineWidth:2 });
+  }
+}
+
+/* Volume Profile overlay drawing */
+function drawVolumeProfile(vpData){
+  const canvas = document.getElementById('vpOverlay');
+  if(!canvas || !chart) return;
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.getBoundingClientRect();
+  const DPR = window.devicePixelRatio || 1;
+  canvas.width = rect.width * DPR; canvas.height = rect.height * DPR;
+  canvas.style.width = rect.width + 'px'; canvas.style.height = rect.height + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,rect.width,rect.height);
+  if(!vpData || !vpData.length) return;
+  const maxVol = Math.max(...vpData.map(v=>v.volume));
+  const rightPadding = rect.width * 0.02;
+  const maxBar = rect.width * 0.22;
+  vpData.forEach(bucket=>{
+    if(!bucket.price || !bucket.volume) return;
+    const priceCoord = chart.priceScale('right').priceToCoordinate(bucket.price);
+    if(priceCoord===null || isNaN(priceCoord)) return;
+    const barLength = (bucket.volume/maxVol) * maxBar;
+    ctx.fillStyle = 'rgba(100,200,255,0.28)';
+    ctx.fillRect(rect.width - rightPadding - barLength, priceCoord - 3, barLength, 6);
+  });
+}
+
+/* -------------------- Card rendering & keterangan (uses evaluateIndicators) -------------------- */
+function renderCard(item){
+  if(String(item.signal).toLowerCase() === 'queue') return;
+  const el = DOM('#list');
+  const div = document.createElement('div'); div.className='coin';
+  const riskLabel = item.acc > 85 ? 'LOW' : (item.acc > 75 ? 'MED' : 'HIGH');
+  div.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>${item.symbol}</strong>
+      <span style="display:flex;align-items:center;gap:8px">
+        ${riskBadge(riskLabel)}
+        <span class="${pillClass(item.signal)}">${item.signal.toUpperCase()}</span>
+        <span class="exchange-badge">Binance</span>
+      </span>
+    </div>
+    <div class="small">Entry: ${fmt(item.entryPrice)} • Score: ${fmt(item.score,2)} • Acc: ${item.acc}%</div>
+    <div class="signal-desc">SL: ${fmt(item.sl)} • TP1: ${fmt(item.tp1)} • TP2: ${fmt(item.tp2)} • TP3: ${fmt(item.tp3)}</div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
+      <div class="link view-chart" data-s="${item.symbol}">Lihat chart</div>
+      <div class="link view-ket" data-k="${item.symbol}">Keterangan</div>
+      <a class="link" href="https://www.tradingview.com/chart/?symbol=BINANCE:${item.symbol}" target="_blank" title="TradingView"><img src="https://www.tradingview.com/static/images/" style="width:18px;height:18px"/></a>
+    </div>
+  `;
+  const kbox = document.createElement('div'); kbox.className='keterangan-inline'; kbox.style.display='none';
+  div.appendChild(kbox);
+  el.appendChild(div);
+
+  div.querySelector('.view-chart').onclick = (e)=>{ e.stopPropagation(); loadChartBySymbol(item.symbol); stopKlineSocket(); startKlineSocket(item.symbol, item.tf || '1h'); };
+  div.querySelector('.view-ket').onclick = (e)=>{ e.stopPropagation(); toggleKeteranganInline(item.symbol, kbox); };
+}
+
+/* evaluator - produces array of description lines based on current toggles and item */
+function evaluateIndicators(item){
+  const det = [];
+  if(!item) return det;
+  if(item.candlestickPatterns && item.candlestickPatterns.length){
+    det.push('Candlestick: '+ item.candlestickPatterns.map(p=>p.type).join(', '));
+  }
+  if(DOM('#showVWAP').checked && item.vwap){
+    const vwapLast = item.vwap.at(-1);
+    if(vwapLast) det.push('VWAP: '+(item.entryPrice > vwapLast ? 'Price above VWAP' : 'Price below VWAP'));
+  }
+  if(DOM('#showBB').checked && item.bb){
+    const bbLast = item.bb.at(-1);
+    if(bbLast){ if(item.entryPrice > bbLast.upper) det.push('BB: Price above upper band'); else if(item.entryPrice < bbLast.lower) det.push('BB: Price below lower band'); else det.push('BB: Price within bands'); }
+  }
+  if(DOM('#showIchimoku').checked && item.ich){
+    const convLast = item.ich.conv.at(-1), baseLast = item.ich.base.at(-1);
+    if(convLast && baseLast) det.push('Ichimoku: '+(convLast>baseLast?'Bullish (Tenkan>Kijun)':'Bearish (Tenkan<Kijun)'));
+  }
+  if(DOM('#showVolProfile').checked && item.vp){
+    const topBucket = item.vp.reduce((a,b)=> b.volume > a.volume ? b : a, {volume:0});
+    det.push('Volume Profile peak ~ '+ (topBucket.price ? fmt(topBucket.price,2) : '-'));
+  }
+  if(item.rsi14) det.push('RSI: '+ (item.rsi14.at(-1)||0).toFixed(1));
+  if(item.stoch && item.stoch.K) det.push('Stoch K: '+ (item.stoch.K.at(-1)||0).toFixed(1));
+  return det;
+}
+
+/* keterangan builder using evaluateIndicators */
+function toggleKeteranganInline(symbol, container){
+  const item = storeBySymbol.get(symbol);
+  if(!item) return alert('Data belum tersedia, jalankan scan ulang.');
+
+  if(container.style.display === 'none' || container.innerHTML.trim()===''){
+    const det = evaluateIndicators(item);
+
+    // ✅ Hitung RRR disini
+    const rrr1 = calcRRR(item.entryPrice, item.sl, item.tp1);
+    const rrr2 = calcRRR(item.entryPrice, item.sl, item.tp2);
+    const rrr3 = calcRRR(item.entryPrice, item.sl, item.tp3);
+
+    const mmTable = `
+      <table class="mm-table">
+        <tr><th colspan="5">TF ${(item.tf||'1h').toUpperCase()} — Money Management</th></tr>
+        <tr><th>Level</th><th>Harga (Px)</th><th>RRR</th><th>RRR (%)</th><th>Keterangan</th></tr>
+        <tr><td>Entry</td><td>${fmt(item.entryPrice)}</td><td>—</td><td>—</td><td>Harga masuk</td></tr>
+        <tr><td>SL</td><td>${fmt(item.sl)}</td><td>—</td><td>—</td><td>Stop Loss</td></tr>
+        <tr><td>TP1</td><td>${fmt(item.tp1)}</td><td>${rrr1?.toFixed(2)||'-'}</td><td>${rrr1? (rrr1*100).toFixed(0)+'%' : '-'}</td><td>Partial</td></tr>
+        <tr><td>TP2</td><td>${fmt(item.tp2)}</td><td>${rrr2?.toFixed(2)||'-'}</td><td>${rrr2? (rrr2*100).toFixed(0)+'%' : '-'}</td><td>Main</td></tr>
+        <tr><td>TP3</td><td>${fmt(item.tp3)}</td><td>${rrr3?.toFixed(2)||'-'}</td><td>${rrr3? (rrr3*100).toFixed(0)+'%' : '-'}</td><td>Runner</td></tr>
+      </table>
+    `;
+
+    container.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Keterangan & MM — ${symbol}</strong>
+        <div>
+          <button class="copy-btn" id="copy-${symbol}">Copy</button>
+          <button class="copy-btn" id="save-${symbol}">Simpan History</button>
+        </div>
+      </div>
+      <div class="hr"></div>
+      <div style="margin-top:8px">${det.map(d=>'<div class="small">'+d+'</div>').join('')}</div>
+      <div class="hr"></div>
+      ${mmTable}
+    `;
+    container.style.display = 'block';
+
+    DOM(`#copy-${symbol}`).onclick = ()=>{ navigator.clipboard.writeText(container.innerText).then(()=>alert('Disalin ke clipboard')).catch(()=>alert('Gagal')); };
+    DOM(`#save-${symbol}`).onclick = ()=>{ appendHistory({ time:new Date().toISOString(), symbol, tf:item.tf, result: item.result ? item.result.type : 'open' }); alert('Disimpan ke history'); };
+
+  } else {
+    container.style.display='none';
+    container.innerHTML='';
+  }
+} else {
+    container.style.display='none';
+    container.innerHTML='';
+  }
+} else {
+    container.style.display='none';
+    container.innerHTML='';
+  }
+} else {
+    container.style.display='none'; container.innerHTML='';
+  }
+}
+
+/* -------------------- Chart loader -------------------- */
+function clearPriceLines(){ try{ candleSeries && candleSeries.removeAllPriceLines && candleSeries.removeAllPriceLines(); }catch(e){} }
+function recreateCharts(){ try{ if(chart) chart.remove(); }catch(e){} try{ if(indicatorChart) indicatorChart.remove(); }catch(e){} chart=null; candleSeries=null; ema34Series=null; ema90Series=null; vwapSeries=null; bbUpper=null; bbMid=null; bbLower=null; ichConvSeries=null; ichBaseSeries=null; ichSpanASeries=null; ichSpanBSeries=null; indicatorChart=null; volumeSeries=null; stochKSeries=null; stochDSeries=null; initChartsIfNeeded(); }
+
+function loadChartBySymbol(symbol){
+  const item = storeBySymbol.get(symbol);
+  if(!item) return alert('Data belum tersedia, jalankan scan ulang.');
+  recreateCharts();
+  const data = item.closes.map((c,i)=> ({ time: Math.floor(item.times[i]), open: item.opens[i], high: item.highs[i], low: item.lows[i], close: item.closes[i] }) );
+  candleSeries.setData(data);
+  const ema34Data = item.ema34.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean);
+  const ema90Data = item.ema90.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean);
+  if(ema34Data.length) ema34Series.setData(ema34Data);
+  if(ema90Data.length) ema90Series.setData(ema90Data);
+  if(DOM('#showVWAP').checked){
+    const v = (item.vwap||[]).map((val,i)=> val? {time:Math.floor(item.times[i]), value: val}:null).filter(Boolean);
+    vwapSeries.setData(v);
+  } else vwapSeries.setData([]);
+  if(DOM('#showBB').checked && item.bb){
+    const u = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.upper}:null).filter(Boolean);
+    const m = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.mid}:null).filter(Boolean);
+    const l = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.lower}:null).filter(Boolean);
+    bbUpper.setData(u); bbMid.setData(m); bbLower.setData(l);
+  } else { bbUpper.setData([]); bbMid.setData([]); bbLower.setData([]); }
+  if(DOM('#showIchimoku').checked && item.ich){
+    ichConvSeries.setData(item.ich.conv.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichBaseSeries.setData(item.ich.base.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichSpanASeries.setData(item.ich.spanA.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichSpanBSeries.setData(item.ich.spanB.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+  } else { ichConvSeries.setData([]); ichBaseSeries.setData([]); ichSpanASeries.setData([]); ichSpanBSeries.setData([]); }
+  const volData = item.vols.map((v,i)=> ({ time: Math.floor(item.times[i]), value: v, color: item.closes[i] >= item.opens[i] ? '#16a34a' : '#ef4444' }));
+  volumeSeries.setData(volData);
+  const stK = item.stoch.K.map((v,i)=> v!==null? {time:Math.floor(item.times[i]), value:v} : null).filter(Boolean);
+  const stD = item.stoch.D.map((v,i)=> v!==null? {time:Math.floor(item.times[i]), value:v} : null).filter(Boolean);
+  if(DOM('#showStoch').checked){ stochKSeries.setData(stK); stochDSeries.setData(stD); } else { stochKSeries.setData([]); stochDSeries.setData([]); }
+  try{
+    if(item.entryPrice) candleSeries.createPriceLine({
+    price: item.entryPrice,
+    color:'#3b82f6',
+    lineWidth:1,
+    axisLabelVisible:true,
+    title:'ENTRY'
+  });
+  if(item.sl) candleSeries.createPriceLine({ price: item.sl, color:'#ef4444', lineWidth:1, axisLabelVisible:true, title:'SL' });
+    if(item.tp1) candleSeries.createPriceLine({ price: item.tp1, color:'#a7f3d0', lineWidth:1, title:'TP1' });
+    if(item.tp2) candleSeries.createPriceLine({ price: item.tp2, color:'#6ee7b7', lineWidth:1, title:'TP2' });
+    if(item.tp3) candleSeries.createPriceLine({ price: item.tp3, color:'#22c55e', lineWidth:1, title:'TP3' });
+  }catch(e){}
+  if(DOM('#showZones').checked){
+    const look = Math.max(20, parseInt(DOM('#srCandles').value || 100));
+    const highSR = item.highSR, lowSR = item.lowSR;
+    try{
+      const supplySeries = chart.addLineSeries({ color:'rgba(239,68,68,0.18)', lineWidth: 30, lastValueVisible:false });
+      const demandSeries = chart.addLineSeries({ color:'rgba(34,197,94,0.18)', lineWidth: 30, lastValueVisible:false });
+      supplySeries.setData([{ time: Math.floor(item.times[Math.max(0,item.times.length - look)] || item.times[0]), value: highSR }, { time: Math.floor(item.times[item.times.length-1]), value: highSR }]);
+      demandSeries.setData([{ time: Math.floor(item.times[Math.max(0,item.times.length - look)] || item.times[0]), value: lowSR }, { time: Math.floor(item.times[item.times.length-1]), value: lowSR }]);
+    }catch(e){}
+  }
+  if(DOM('#showAutoPattern').checked && item.candlestickPatterns && item.candlestickPatterns.length){
+    const markers = item.candlestickPatterns.map(p => ({ time: Math.floor(item.times[p.idx]), position: p.type==='morning_star'?'belowBar':'aboveBar', color: p.type==='morning_star'?'#22c55e':'#ef4444', shape: p.type==='morning_star'?'arrowUp':'arrowDown', text: p.type==='morning_star'?'Morning Star':'Evening Star'}));
+    candleSeries.setMarkers(markers);
+  }
+  if(DOM('#showVolProfile').checked && item.vp) drawVolumeProfile(item.vp);
+  else drawVolumeProfile(null);
+  DOM('#chartInfo').innerText = `${symbol} • Entry ${fmt(item.entryPrice)} • SL ${fmt(item.sl)} • TP1 ${fmt(item.tp1)} • TP2 ${fmt(item.tp2)}`;
+  DOM('#analysis').innerText = `Score: ${item.score} • Acc ${item.acc}% • Side: ${item.signal}`;
+}
+
+/* -------------------- Analyzer (fetch klines & compute) -------------------- */
+function mapTfToBinance(tf){ const m={'1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','1d':'1d'}; return m[tf]||'1h'; }
+async function fetchJson(url){ const r = await fetch(url); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }
+
+async function analyzeSymbol(symbol, tf='1h', limit=500){
+  try{
+    // Parameters
+    const atrP = Math.max(2, parseInt(DOM('#atrPeriod')?.value || 14));
+    const srCandles = Math.max(20, parseInt(DOM('#srCandles')?.value || 100));
+    const tp1Offset = parseFloat(DOM('#tp1Offset')?.value || 0.20);
+    const tp2Offset = parseFloat(DOM('#tp2Offset')?.value || 0.10);
+    const tp3Offset = parseFloat(DOM('#tp3Offset')?.value || 0.00);
+
+    // helper to fetch klines for a given interval
+    async function fetchKlinesFor(interval, lim){
+      const url = `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=${Math.max(lim, srCandles+50)}`;
+      try{ const raw = await fetchJson(url); return Array.isArray(raw) ? raw : null; } catch(e){ return null; }
+    }
+
+    // We'll use three TFs: 4h (trend), 1h (confirmation), 15m (timing)
+    const tfs = { trend: '4h', confirm: '1h', entry: '15m' };
+    const kl_trend = await fetchKlinesFor(tfs.trend, 500);
+    const kl_conf  = await fetchKlinesFor(tfs.confirm, 500);
+    const kl_entry = await fetchKlinesFor(tfs.entry, 500);
+
+    if(!kl_trend || !kl_conf || !kl_entry) return null;
+
+    // parse helper
+    const parse = raw => {
+      const opens = raw.map(r=>+r[1]), highs = raw.map(r=>+r[2]), lows = raw.map(r=>+r[3]), closes = raw.map(r=>+r[4]), vols = raw.map(r=>+r[5]||0), times = raw.map(r=>Math.floor(r[0]/1000));
+      return {opens, highs, lows, closes, vols, times};
+    };
+
+    const d_trend = parse(kl_trend), d_conf = parse(kl_conf), d_entry = parse(kl_entry);
+
+    // indicators for each tf
+    const ema34_tr = EMA(d_trend.closes,34), ema89_tr = EMA(d_trend.closes,89), rsi_tr = RSI(d_trend.closes,14);
+    const ema34_cf = EMA(d_conf.closes,34),  ema89_cf = EMA(d_conf.closes,89),  rsi_cf = RSI(d_conf.closes,14);
+    const ema34_en = EMA(d_entry.closes,34), ema89_en = EMA(d_entry.closes,89), rsi_en = RSI(d_entry.closes,14);
+
+    const st_en = stochasticK(d_entry.closes,14,3);
+    const atr_en = ATR(d_entry.highs, d_entry.lows, d_entry.closes, atrP);
+    const atrVal = atr_en.at(-1) || 0;
+
+    // trend direction based on 4h
+    const last_tr_idx = d_trend.closes.length - 1;
+    const trendDir = (ema34_tr[last_tr_idx] && ema89_tr[last_tr_idx] && ema34_tr[last_tr_idx] > ema89_tr[last_tr_idx]) ? 'up' : 'down';
+
+    // confirmation on 1h: must align with trend
+    const last_cf_idx = d_conf.closes.length - 1;
+    const confDir = (ema34_cf[last_cf_idx] && ema89_cf[last_cf_idx] && ema34_cf[last_cf_idx] > ema89_cf[last_cf_idx]) ? 'up' : 'down';
+
+    // entry timing on 15m: look for stochastic reversal + RSI extreme
+    const last_en_idx = d_entry.closes.length - 1;
+    const stK = st_en.K[last_en_idx] || 50;
+    const stD = st_en.D[last_en_idx] || 50;
+    const stPrevK = st_en.K[Math.max(0, last_en_idx-1)] || stK;
+    const stCrossUp = (stPrevK < stD) && (stK > stD);
+    const stCrossDown = (stPrevK > stD) && (stK < stD);
+
+    // scoring system: require alignment across TFs
+    let score = 0;
+    // trend alignment
+    if(confDir === trendDir) score += 2; // strong weight for multi-TF alignment
+    // momentum confirmation (RSI)
+    const rsi_cf_val = rsi_cf[last_cf_idx] || 50;
+    if(trendDir === 'up' && rsi_cf_val < 55) score += 1;
+    if(trendDir === 'down' && rsi_cf_val > 45) score += 1;
+    // entry timing (stochastic + RSI on entry TF)
+    const rsi_en_val = rsi_en[last_en_idx] || 50;
+    if(trendDir === 'up' && stK < 30 && stCrossUp && rsi_en_val < 50) score += 2;
+    if(trendDir === 'down' && stK > 70 && stCrossDown && rsi_en_val > 50) score += 2;
+    // volume spike on entry TF (simple estimation using avg of recent vols)
+    const volNow = d_entry.vols[last_en_idx] || 0;
+    const volAvg = d_entry.vols.slice(Math.max(0, d_entry.vols.length-20)).reduce((a,b)=>a+b,0)/Math.min(20, d_entry.vols.length) || 0;
+    if(volNow > volAvg * 1.4) score += 1;
+
+    // decide final signal: require score >= 4 (selective)
+    let signal = 'queue';
+    if(score >= 4) signal = (trendDir === 'up') ? 'long' : 'short';
+
+    // determine entry price (use close of entry TF), SL/TP using ATR on entry TF
+    const entryPrice = d_entry.closes[last_en_idx];
+    let sl, tp1, tp2, tp3;
+    if(signal === 'long'){
+      sl  = entryPrice - atrVal * 1.5;
+      tp1 = entryPrice + atrVal * 1.5;
+      tp2 = entryPrice + atrVal * 3;
+      tp3 = entryPrice + atrVal * 5;
+    } else if(signal === 'short'){
+      sl  = entryPrice + atrVal * 1.5;
+      tp1 = entryPrice - atrVal * 1.5;
+      tp2 = entryPrice - atrVal * 3;
+      tp3 = entryPrice - atrVal * 5;
+    } else {
+      // queue fallback values
+      sl  = entryPrice - atrVal;
+      tp1 = entryPrice + atrVal;
+      tp2 = entryPrice + atrVal * 1.5;
+      tp3 = entryPrice + atrVal * 2;
+    }
+
+    // ensure SL/TP sensible relative to entry (fix tiny floats)
+    function ensureConsistency(entryP, slP, tpP, dir){
+      if(!entryP || !slP || !tpP) return {sl: slP, tp1: tpP};
+      if(dir === 'long' && slP >= entryP){ slP = entryP - Math.abs(atrVal || entryP*0.002); }
+      if(dir === 'short' && slP <= entryP){ slP = entryP + Math.abs(atrVal || entryP*0.002); }
+      return { sl: slP, tp1: tpP };
+    }
+    const fixed = ensureConsistency(entryPrice, sl, tp1, signal);
+    sl = fixed.sl; tp1 = fixed.tp1;
+
+    // compute RRR and require min ratio
+    const rrr1 = calcRRR(entryPrice, sl, tp1);
+    const rrr2 = calcRRR(entryPrice, sl, tp2);
+    const rrr3 = calcRRR(entryPrice, sl, tp3);
+
+    // if RRR main (tp2) too low (<2), demote to queue
+    if(signal !== 'queue' && (rrr2 === null || rrr2 < 2)){
+      signal = 'queue';
+    }
+
+    // package item (keep raw series for chart)
+    return {
+      symbol, tf: tfs.confirm, entryIndex: last_en_idx, entryPrice, sl, tp1, tp2, tp3, rrr: rrr2, rrr1, rrr2, rrr3,
+      signal, score, acc: Math.round(Math.min(98, Math.max(30, 50 + (score-2)*8))),
+      opens: d_entry.opens, highs: d_entry.highs, lows: d_entry.lows, closes: d_entry.closes, vols: d_entry.vols, times: d_entry.times,
+      ema34: ema34_en, ema90: ema89_en, stoch: st_en, rsi14: rsi_en, atrSeries: atr_en, highSR: Math.max(...d_entry.highs.slice(-Math.min(100,d_entry.highs.length))), lowSR: Math.min(...d_entry.lows.slice(-Math.min(100,d_entry.lows.length)))
+    };
+  }catch(e){ console.warn('analyzeSymbol err', e); return null; }
+}
+
+/* -------------------- Utilities -------------------- */
+function calcRRR(entry, stop, tp){ let risk = Math.abs(entry - stop); let reward = Math.abs(tp - entry); if(risk < 1e-9) risk = 1e-9; return reward / risk; }
+
+/* -------------------- Scan & UI loop -------------------- */
+function initPie(){ updatePie(); }
+function updatePie(){
+  try{
+    const canvas = DOM('#winratePie'), legend = DOM('#winrateLegend');
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const coins = Array.from(storeBySymbol.keys()).filter(sym=>{ const s = signals.get(sym); return !(s && s.state==='queue'); });
+    const slices = []; const statusColor = { waiting:'#6b7280', win:'#16a34a', loss:'#ef4444' };
+    for(const sym of coins){
+      const stObj = signals.get(sym); const st = stObj? (stObj.state || 'waiting') : 'waiting';
+      slices.push({ symbol: sym, status: st, color: statusColor[st] || '#9ca3af' });
+    }
+    const DPR = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth * DPR || 200 * DPR, H = W;
+    canvas.width = W; canvas.height = H; ctx.clearRect(0,0,W,H);
+    const cx = W/2, cy = H/2, r = Math.min(W,H)/2 * 0.9;
+    if(slices.length===0){ ctx.fillStyle='#0b1726'; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fill(); if(legend) legend.innerHTML='<div class="muted">No Data</div>'; return; }
+    let start = -Math.PI/2; const sliceAngle = Math.PI*2 / slices.length;
+    if(legend) legend.innerHTML='';
+    for(let i=0;i<slices.length;i++){
+      const s = slices[i]; const end = start + sliceAngle;
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,start,end); ctx.closePath(); ctx.fillStyle = s.color; ctx.fill(); ctx.strokeStyle = '#071024'; ctx.lineWidth = Math.max(2,DPR); ctx.stroke();
+      const mid = (start+end)/2; const lx = cx + Math.cos(mid) * (r*0.5); const ly = cy + Math.sin(mid) * (r*0.5);
+      ctx.fillStyle = '#e6f2ff'; ctx.font = (12*DPR)+'px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(s.symbol.replace(/USDT$/,''), lx, ly);
+      if(legend){ const badge = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="width:12px;height:12px;border-radius:3px;background:'+s.color+'"></div><div style="flex:1"><strong>'+s.symbol+'</strong><div class="small muted">'+s.status.toUpperCase()+'</div></div></div>'; legend.innerHTML += badge; }
+      start = end;
+    }
+  }catch(e){ logLine('updatePie err: '+(e&&e.message?e.message:e)); }
+}
+
+DOM('#startBtn').addEventListener('click', ()=>{ DOM('#startBtn').disabled = true; startScan(true); });
+DOM('#stopBtn').addEventListener('click', ()=>{ stopScan(); DOM('#startBtn').disabled = false; DOM('#status').innerText='Stopped'; });
+DOM('#clearHistBtn').addEventListener('click', ()=>{ if(confirm('Kosongkan history?')){ localStorage.removeItem(HIST_KEY); updateHiddenHistory(); logLine('History cleared'); } });
+DOM('#exportBtn').addEventListener('click', ()=>{ const h=getHistory(); const blob=new Blob([JSON.stringify(h,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='zain_history.json'; a.click(); URL.revokeObjectURL(a.href); });
+
+async function startScan(enableAuto=false){
+  try{
+    abort=false; DOM('#status').innerText='Scanning...'; logLine('Scan start (Binance)');
+    initPie(); DOM('#list').innerHTML=''; storeBySymbol.clear(); signals.clear();
+    const tfs = DOM('#tf') ? [...DOM('#tf').selectedOptions].map(o=>o.value) : ['1h'];
+    const topN = Math.max(5, Math.min(200, +DOM('#topN').value || 40));
+    const AUTO_MS = Math.max(1, +DOM('#autoMin').value || 7) * 60 * 1000;
+    const bin = await fetchJson('https://fapi.binance.com/fapi/v1/ticker/24hr');
+    if(!Array.isArray(bin) || bin.length===0){ DOM('#status').innerText='Fetch tickers failed'; DOM('#startBtn').disabled=false; return; }
+    let merged = bin.filter(t=>t.symbol && t.symbol.endsWith('USDT')).map(t=>({symbol:t.symbol, quoteVolume:+t.quoteVolume||0}));
+    merged.sort((a,b)=>b.quoteVolume-a.quoteVolume);
+    const coins = merged.slice(0, topN);
+    for(const c of coins){
+      if(abort) break;
+      const sym = c.symbol;
+      try{
+        const item = await analyzeMultiTf(sym, tfs);
+        if(!item){ logLine(`${sym}: insufficient data`); continue; }
+        if(String(item.signal).toLowerCase()==='queue'){ logLine(`${sym} skipped (queue)`); continue; }
+        if(item.acc < 70){ logLine(`${sym} skipped (acc ${item.acc})`); continue; }
+        storeBySymbol.set(sym, item);
+        signals.set(sym, { state:'waiting' });
+        if(item.result){ const label = item.result.type==='TP' ? (item.result.level||'TP') : 'SL'; appendHistory({ time:new Date().toISOString(), symbol:sym, tf:item.tf, result:label }); signals.set(sym, {state: item.result.type==='TP' ? 'win' : 'loss'}); showNotif(sym, item.result.type==='TP' ? 'tp' : 'sl', `${sym} historical ${label}`); }
+        renderCard(item); updatePie(); updateKPIs(); await new Promise(r=>setTimeout(r,120));
+      }catch(e){ console.warn('scan coin err', e); }
+    }
+    DOM('#status').innerText='Scan complete'; DOM('#startBtn').disabled=false;
+    if(enableAuto){ if(autoInterval) clearInterval(autoInterval); autoInterval = setInterval(()=>{ if(abort){ clearInterval(autoInterval); autoInterval=null; return; } logLine('Auto-monitor check'); checkLivePrices(); }, AUTO_MS); logLine('Auto-monitor enabled'); }
+  }catch(e){ logLine('startScan err: '+(e&&e.message?e.message:e)); DOM('#startBtn').disabled=false; DOM('#status').innerText='Error'; }
+}
+
+function stopScan(){ abort=true; if(autoInterval) clearInterval(autoInterval); autoInterval=null; logLine('Scan stopped'); }
+
+async function analyzeMultiTf(symbol, tfs=['1h']){
+  const results=[];
+  for(const tf of tfs){ const r = await analyzeSymbol(symbol, tf, 500); if(r) results.push(r); }
+  if(results.length===0) return null;
+  let final='queue'; if(results.length>1){ const dirs=results.map(r=>r.signal); const allLong=dirs.every(d=>d==='long'); const allShort=dirs.every(d=>d==='short'); if(allLong) final='long'; if(allShort) final='short'; } else final = results[0].signal;
+  const main = results[0]; main.multi = results; main.signal = final;
+  return main;
+}
+
+/* -------------------- Live price checks -------------------- */
+async function checkLivePrices(){
+  try{
+    const opens = Array.from(signals.entries()).filter(([sym,s])=> s.state==='waiting' || s.state==='open').map(([sym])=>sym);
+    if(opens.length===0){ logLine('No open signals'); return; }
+    for(const sym of opens){
+      try{
+        const p = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
+        const price = +p.price;
+        const it = storeBySymbol.get(sym);
+        if(!it) continue;
+        if(it.signal==='long'){
+          if(price >= it.tp1 || price >= it.tp2 || price >= it.tp3){ logLine(sym+' TP hit live @'+price); playBeep(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'TP'}); signals.set(sym,{state:'win'}); showNotif(sym,'tp', `${sym} TP hit @${price}`); }
+          else if(price <= it.sl){ logLine(sym+' SL hit live @'+price); playAlarm(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'SL'}); signals.set(sym,{state:'loss'}); showNotif(sym,'sl', `${sym} SL hit @${price}`); }
+        } else if(it.signal==='short'){
+          if(price <= it.tp1 || price <= it.tp2 || price <= it.tp3){ logLine(sym+' TP hit live @'+price); playBeep(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'TP'}); signals.set(sym,{state:'win'}); showNotif(sym,'tp', `${sym} TP hit @${price}`); }
+          else if(price >= it.sl){ logLine(sym+' SL hit live @'+price); playAlarm(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'SL'}); signals.set(sym,{state:'loss'}); showNotif(sym,'sl', `${sym} SL hit @${price}`); }
+        }
+        updatePie(); updateKPIs();
+      }catch(e){ console.warn('live check err', e); }
+    }
+  }catch(e){ console.warn(e); }
+}
+
+/* -------------------- Notifications & audio -------------------- */
+function playBeep(){ try{ const b = DOM('#alarmBeep'); b.currentTime=0; b.play().catch(()=>{}); }catch(e){} }
+function playAlarm(){ try{ const a = DOM('#alarmAudio'); a.currentTime=0; a.play().catch(()=>{}); }catch(e){} }
+function showNotif(symbol, type, text){ const layer = DOM('#notifLayer'); if(!layer) return; const n = document.createElement('div'); n.className='notify '+(type==='tp'?'tp':'sl'); n.innerText = `${symbol} • ${text}`; layer.appendChild(n); setTimeout(()=> n.remove(), 8000); }
+
+/* -------------------- WebSocket kline (per-symbol live) -------------------- */
+let _klineSocket = null, _activeKlineSymbol = null, _activeKlineTf = null;
+function stopKlineSocket(){ if(_klineSocket){ try{ _klineSocket.close(); }catch(e){} _klineSocket=null; _activeKlineSymbol=null; _activeKlineTf=null; logLine('Kline socket stopped'); } }
+function startKlineSocket(symbol, tf){
+  try{
+    if(_klineSocket && _activeKlineSymbol===symbol && _activeKlineTf===tf) return;
+    stopKlineSocket();
+    const interval = mapTfToBinance(tf);
+    const stream = `${symbol.toLowerCase()}@kline_${interval}`;
+    const url = `wss://fstream.binance.com/ws/${stream}`;
+    _klineSocket = new WebSocket(url);
+    _activeKlineSymbol = symbol; _activeKlineTf = tf;
+    logLine('Opening kline socket ' + stream);
+    _klineSocket.onmessage = (evt)=>{
+      try{
+        const payload = JSON.parse(evt.data); if(!payload || !payload.k) return;
+        const k = payload.k; const start = Math.floor(k.t/1000); const open=+k.o, high=+k.h, low=+k.l, close=+k.c; const isFinal = !!k.x;
+        const point = { time:start, open, high, low, close };
+        if(candleSeries) try{ candleSeries.update(point); }catch(e){}
+        const item = storeBySymbol.get(symbol);
+        if(item){
+          if(isFinal){ item.times.push(start); item.opens.push(open); item.highs.push(high); item.lows.push(low); item.closes.push(close); }
+          else {
+            const li = item.times.length-1;
+            if(li>=0 && item.times[li]===start){ item.opens[li]=open; item.highs[li]=high; item.lows[li]=low; item.closes[li]=close; } else { item.times.push(start); item.opens.push(open); item.highs.push(high); item.lows.push(low); item.closes.push(close); }
+          }
+          item.ema34 = EMA(item.closes,34); item.ema90 = EMA(item.closes,90); item.stoch = stochasticK(item.closes,5,3); item.rsi14 = RSI(item.closes,14); item.atrSeries = ATR(item.highs, item.lows, item.closes, Math.max(2, parseInt(DOM('#atrPeriod').value||14)));
+          if(DOM('#showVWAP').checked) vwapSeries.setData((item.vwap||[]).map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+          if(DOM('#showBB').checked && item.bb){ bbUpper.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.upper}:null).filter(Boolean)); bbMid.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.mid}:null).filter(Boolean)); bbLower.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.lower}:null).filter(Boolean)); }
+          if(DOM('#showIchimoku').checked && item.ich){ ichConvSeries.setData(item.ich.conv.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichBaseSeries.setData(item.ich.base.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichSpanASeries.setData(item.ich.spanA.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichSpanBSeries.setData(item.ich.spanB.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); }
+          if(DOM('#showVolProfile').checked && item.vp) drawVolumeProfile(item.vp); else drawVolumeProfile(null);
+          if(item.candlestickPatterns && item.candlestickPatterns.length){
+            const markers = item.candlestickPatterns.map(p => ({ time: Math.floor(item.times[p.idx]), position: p.type === 'morning_star' ? 'belowBar' : 'aboveBar', color: p.type==='morning_star'?'#22c55e':'#ef4444', shape: p.type==='morning_star'?'arrowUp':'arrowDown', text: p.type==='morning_star'?'Morning Star':'Evening Star' }));
+            candleSeries.setMarkers(markers);
+          }
+        }
+        DOM('#chartInfo').innerText = `${symbol} • Live kline ${isFinal ? 'closed' : 'updating'}`;
+      }catch(err){ console.warn('kline ws parse err', err); }
+    };
+    _klineSocket.onopen = ()=> logLine('Kline WS connected');
+    _klineSocket.onclose = ()=> { logLine('Kline WS closed'); _klineSocket=null; _activeKlineSymbol=null; _activeKlineTf=null; };
+    _klineSocket.onerror = e => console.warn('kline ws err', e);
+  }catch(e){ console.warn('startKlineSocket err', e); }
+}
+
+/* -------------------- KPIs -------------------- */
+function updateKPIs(){ try{ const k = DOM('#kpis'); if(!k) return; const total = storeBySymbol.size; const waiting = Array.from(signals.values()).filter(s=>s.state==='waiting').length; const win = Array.from(signals.values()).filter(s=>s.state==='win').length; const loss = Array.from(signals.values()).filter(s=>s.state==='loss').length; k.innerHTML = `<div class="box small muted">Total ${total}</div><div class="box small muted">Waiting ${waiting}</div><div class="box small muted">Win ${win}</div><div class="box small muted">Loss ${loss}</div>`; }catch(e){} }
+
+/* -------------------- Utilities & init -------------------- */
+function showAllIndicatorsToggle(val){
+  DOM('#showVWAP').checked = val; DOM('#showBB').checked = val; DOM('#showIchimoku').checked = val; DOM('#showVolProfile').checked = val; }
+DOM('#themeSelect').addEventListener('change', ()=>{ /* theme switch placeholder */ });
+window.addEventListener('load', ()=>{ initChartsIfNeeded(); loadScrib(); updateHiddenHistory(); logLine('UI ready'); });
+
+} catch(e){
+  const l = document.getElementById('log'); if(l) l.innerText += 'FATAL: ' + (e && e.message ? e.message : e) + '\n'; console.error(e);
+}
+</script>
+
+<style>
+:root{
+  --bg:#071024; --card:#0f1724; --muted:#9fb0c8; --text:#e6f2ff;
+  --accent:#22c55e; --danger:#ff6b6b; --glass:#0b1424;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,system-ui; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1200px;margin:14px auto;padding:12px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:18px;margin:0}
+.controls{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;width:100%}
+.c{grid-column:auto/span 3}
+@media(max-width:900px){.c{grid-column:auto/span 6}}
+@media(max-width:600px){.c{grid-column:auto/span 12}}
+input,select,button,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #21324a;background:#071822;color:var(--text)}
+button{cursor:pointer}
+button.primary{background:linear-gradient(180deg,#0b6b4f,#0a5a42);border:none;color:#e9fff1}
+.grid{display:grid;grid-template-columns:1fr 420px;gap:12px}
+@media(max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border-radius:12px;padding:12px;border:1px solid #122033}
+#chart{height:360px}
+#indicatorChart{height:120px;margin-top:8px}
+.list{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+@media(max-width:980px){.list{grid-template-columns:1fr}}
+.coin{padding:10px;border-radius:10px;border:1px solid #17283a;background:linear-gradient(180deg,#071422,#081826);display:flex;flex-direction:column;gap:8px}
+.coin:hover{outline:1px solid #1f324a;cursor:pointer}
+.pill{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px}
+.pill.long{background:#063;color:#bfffe0}
+.pill.short{background:#600;color:#ffdede}
+.pill.neutral{background:#30343a;color:#cbd5e1}
+.pill.queue{display:none}
+.muted{color:var(--muted);font-size:13px}
+.small{font-size:12px;color:#9fb0c8}
+.kpi{display:flex;gap:8px;flex-wrap:wrap}
+.kpi .box{background:#071826;padding:8px;border-radius:8px;border:1px solid #123045}
+.history{max-height:240px;overflow:auto;font-size:13px;white-space:pre-wrap}
+.footer{margin-top:12px;color:var(--muted);font-size:13px;text-align:center}
+.button-row{display:flex;gap:8px;align-items:center}
+.toggle-box{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}
+.badge{display:inline-block;padding:2px 6px;border-radius:6px;background:#0a1a2e;border:1px solid #123045;font-size:11px;color:#9fb0c8}
+.keterangan-inline{margin-top:8px;padding:10px;border-radius:8px;background:#071826;border:1px solid #123045}
+.keterangan-pre{white-space:pre-wrap;font-size:13px;color:#dff3ff}
+.copy-btn{margin-left:8px;padding:6px 8px;border-radius:8px;background:#0b6b4f;border:none;color:#e9fff1;cursor:pointer}
+.hr{height:1px;background:#0d1c32;margin:8px 0}
+.exchange-badge{font-size:11px;padding:3px 6px;border-radius:6px;background:#0b2a3f;color:#9fd1ff;margin-left:6px}
+.mm-table{width:100%;border-collapse:collapse;margin-top:8px}
+.mm-table th,.mm-table td{border:1px solid #16304a;padding:6px;font-size:12px;text-align:center}
+.mm-table th{background:#0b1b30}
+#scrib { display:block; white-space:pre-wrap; width:100%; height:120px; padding:8px; background:#071826; color:var(--text); border-radius:8px; border:1px solid #123045; margin-top:8px }
+.risk-low{background:#083f2a;color:#bfffe0;padding:4px 8px;border-radius:6px;font-size:12px}
+.risk-med{background:#553f07;color:#fff1c9;padding:4px 8px;border-radius:6px;font-size:12px}
+.risk-high{background:#3a0710;color:#ffdede;padding:4px 8px;border-radius:6px;font-size:12px}
+.modal{position:fixed;left:0;top:0;right:0;bottom:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:9999}
+.modal.active{display:flex}
+.modal-content{width:95%;max-width:1100px;background:var(--card);padding:12px;border-radius:12px}
+.modal .close{position:absolute;right:22px;top:18px;background:transparent;border:none;color:var(--text);font-size:26px;cursor:pointer}
+.notify{position:fixed;right:16px;bottom:16px;background:#0b1726;padding:12px;border-radius:8px;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,0.6);z-index:99999}
+.notify.tp{border-left:6px solid #22c55e}
+.notify.sl{border-left:6px solid #ef4444}
+#chartContainer { position: relative; transition: all .12s ease; }
+#chartContainer.fullscreen { position: fixed !important; top: 0; left: 0; width: 100vw !important; height: 100vh !important; background: rgba(6,7,11,0.98); z-index: 99999; padding: 18px; box-sizing: border-box; }
+#chartContainer.fullscreen #chart { height: calc(100vh - 40px) !important; width: calc(100vw - 40px) !important; }
+#fullscreenBtn, #closeFullscreenBtn { font-weight:600; }
+.pie-card{padding:8px; width:220px; text-align:center}
+.pie-legend{margin-top:6px; text-align:left; max-height:160px; overflow:auto; font-size:13px}
+#log{max-height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#071422;padding:8px;border-radius:6px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>ZAIN.NET Crypto Futures – Full Final (Merged)</h1>
+  <div class="small muted">Template preserved — indicators VWAP/BB/Ichimoku/VP added & visualized</div>
+  <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+    <label class="small muted">Tema:</label>
+    <select id="themeSelect" style="width:160px; padding:8px; border-radius:8px; border:1px solid #21324a; background:#071822; color:var(--text)">
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+    </select>
+  </div>
+</header>
+
+<section class="card controls" style="margin-bottom:12px">
+  <div class="c"><label>Timeframes (pilih manual)
+    <select id="tf" multiple>
+      <option value="1m">1m</option>
+      <option value="5m">5m</option>
+      <option value="15m">15m</option>
+      <option value="30m">30m</option>
+      <option value="1h" selected>1h</option>
+      <option value="4h" selected>4h</option>
+      <option value="1d" selected>1d</option>
+    </select></label></div>
+
+  <div class="c"><label>ATR Period
+    <input id="atrPeriod" type="number" min="2" max="100" value="14"></label></div>
+
+  <div class="c"><label>SR Candles (lookback)
+    <input id="srCandles" type="number" min="20" max="500" value="100"></label></div>
+
+  <div class="c"><label>TP1 Offset (×ATR)
+    <input id="tp1Offset" type="number" step="0.01" min="0" max="10" value="0.20"></label></div>
+
+  <div class="c"><label>TP2 Offset (×ATR)
+    <input id="tp2Offset" type="number" step="0.01" min="0" max="10" value="0.10"></label></div>
+
+  <div class="c"><label>TP3 Offset (×ATR)
+    <input id="tp3Offset" type="number" step="0.01" min="0" max="10" value="0.00"></label></div>
+
+  <div class="c"><label>Top N USDT
+    <input id="topN" type="number" min="5" max="200" value="40"></label></div>
+
+  <div class="c"><label>Auto-monitor interval (minutes)
+    <input id="autoMin" type="number" min="1" max="60" value="7"></label></div>
+
+  <div class="c" style="grid-column:span 12">
+    <div class="button-row">
+      <button class="primary" id="startBtn">Start Scan (Binance)</button>
+      <button id="stopBtn">Stop</button>
+      <button id="clearHistBtn" style="background:#2b2b2b;color:#fff">Clear History</button>
+      <button id="exportBtn" style="background:#0a2b3f;color:#fff">Export History</button>
+      <div class="small muted" style="margin-left:8px">Status: <span id="status">Idle</span></div>
+    </div>
+
+    <div style="margin-top:12px; display:flex; gap:12px; align-items:center">
+      <div class="card pie-card">
+        <div class="small muted">Per-Coin Status</div>
+        <canvas id="winratePie" width="200" height="200" style="max-width:100%"></canvas>
+        <div id="winrateLegend" class="pie-legend small muted"></div>
+      </div>
+
+      <div style="flex:1" class="toggle-box small muted">
+        <label><input type="checkbox" id="showVWAP" checked> VWAP</label>
+        <label><input type="checkbox" id="showBB" checked> Bollinger</label>
+        <label><input type="checkbox" id="showIchimoku" checked> Ichimoku</label>
+        <label><input type="checkbox" id="showVolProfile" checked> Volume Profile</label>
+
+        <label><input type="checkbox" id="showEMA" checked> EMA</label>
+        <label><input type="checkbox" id="showStoch" checked> Stochastic</label>
+        <label><input type="checkbox" id="showZones" checked> Supply/Demand</label>
+        <label><input type="checkbox" id="showAutoPattern" checked> Auto-Pattern</label>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label class="small muted">Scrib / Catatan (tersimpan lokal)</label>
+      <textarea id="scrib"></textarea>
+    </div>
+
+  </div>
+</section>
+
+<div class="grid">
+  <div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="kpi" id="kpis"></div>
+        <div class="small muted">Log: <span id="scanLog">—</span></div>
+      </div>
+      <div id="list" class="list" style="margin-top:12px"></div>
+    </div>
+
+    <div id="historyContainer" class="card" style="margin-top:12px;display:none">
+      <h3>History (Hidden)</h3>
+      <div id="historyContent" class="history muted"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h3>Chart</h3>
+      <div id="chartContainer">
+        <div id="chart" style="position:relative">
+          <!-- overlay canvas for Volume Profile -->
+          <canvas id="vpOverlay" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none"></canvas>
+        </div>
+        <button id="fullscreenBtn" style="position:absolute;top:10px;right:10px;z-index:10;padding:6px 10px;background:#3b82f6;color:#fff;border:none;border-radius:8px;cursor:pointer;">⛶ Fullscreen</button>
+        <button id="closeFullscreenBtn" style="display:none;position:absolute;top:10px;right:10px;z-index:11;padding:6px 10px;background:#ef4444;color:#fff;border:none;border-radius:8px;cursor:pointer;">✖ Close</button>
+      </div>
+      <div id="indicatorChart"></div>
+      <div id="chartInfo" class="small muted" style="margin-top:8px"></div>
+      <div id="analysis" class="analysis small"></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3>Logs</h3>
+      <div id="log" class="small muted" style="max-height:240px;overflow:auto;white-space:pre-wrap"></div>
+    </div>
+  </div>
+</div>
+
+<button id="historyTrigger" aria-hidden="true"></button>
+
+<div id="notifLayer" style="position:fixed;right:12px;bottom:12px;z-index:99999"></div>
+
+<div class="footer">DYOR. Jika fetch terblokir: jalankan lewat simple HTTP server (eg. <code>python -m http.server</code>).</div>
+</div>
+
+<!-- audio -->
+<audio id="alarmBeep" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" preload="auto"></audio>
+<audio id="alarmAudio" src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg" preload="auto"></audio>
+
+<script>
+/* ===========================
+   Full merged script
+   =========================== */
+try{
+/* -------------------- Helpers -------------------- */
+const DOM = sel => document.querySelector(sel);
+const fmt = (n,d=4)=> Number(n).toLocaleString('id-ID',{maximumFractionDigits:d});
+const HIST_KEY = 'zain_full_hist_final_v2';
+const SCRIB_KEY = 'zain_full_scrib_final_v2';
+
+function getHistory(){ try{ return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); }catch(e){ return []; } }
+function appendHistory(entry){ const h = getHistory(); h.push(entry); localStorage.setItem(HIST_KEY, JSON.stringify(h)); updateHiddenHistory(); }
+function updateHiddenHistory(){ const h = getHistory(); const el = DOM('#historyContent'); if(!el) return; if(!h || h.length===0) el.innerText='(history kosong)'; else el.innerText = h.map(it=>`${it.time} • ${it.symbol} • TF ${it.tf} • Result:${it.result}`).join('\\n'); }
+function loadScrib(){ DOM('#scrib') && (DOM('#scrib').value = localStorage.getItem(SCRIB_KEY) || ''); }
+loadScrib(); DOM('#scrib') && DOM('#scrib').addEventListener('change', ()=> localStorage.setItem(SCRIB_KEY, DOM('#scrib').value) );
+
+function logLine(msg){ const l = DOM('#log'); if(l){ l.innerText += new Date().toLocaleTimeString() + ' • ' + msg + '\\n'; l.scrollTop = l.scrollHeight; } DOM('#scanLog') && (DOM('#scanLog').innerText = msg); console.log(msg); }
+
+/* -------------------- Basic indicators -------------------- */
+function SMA(data,p){ let out=[], s=0; for(let i=0;i<data.length;i++){ s+=data[i]; if(i>=p) s-=data[i-p]; out.push(i>=p-1? s/p : null); } return out; }
+function EMA(data,p){ let out=[], k=2/(p+1), prev=null; for(let i=0;i<data.length;i++){ prev = prev===null ? data[i] : (data[i]-prev)*k + prev; out.push(prev); } return out; }
+function RSI(closes,p=14){ let out=Array(closes.length).fill(null), g=0,l=0; for(let i=1;i<closes.length;i++){ let d=closes[i]-closes[i-1], gg=Math.max(d,0), ll=Math.max(-d,0); if(i<=p){ g+=gg; l+=ll; if(i===p){ let rs=g/Math.max(l,1e-9); out[i]=100-100/(1+rs); } } else { g=(g*(p-1)+gg)/p; l=(l*(p-1)+ll)/p; let rs=g/Math.max(l,1e-9); out[i]=100-100/(1+rs); } } return out; }
+function ATR(highs,lows,closes,p=14){
+  const trs=[]; for(let i=0;i<closes.length;i++){ if(i===0){ trs.push(highs[i]-lows[i]); continue; } const tr = Math.max(highs[i]-lows[i], Math.abs(highs[i]-closes[i-1]), Math.abs(lows[i]-closes[i-1])); trs.push(tr); }
+  const out=[]; let s=0; for(let i=0;i<trs.length;i++){ s+=trs[i]; if(i>=p) s-=trs[i-p]; out.push(i>=p-1? s/p : null); } return out;
+}
+function stochasticK(closes,k=14,d=3){
+  const K=Array(closes.length).fill(null), D=Array(closes.length).fill(null);
+  for(let i=0;i<closes.length;i++){ const start=Math.max(0,i-k+1); const low=Math.min(...closes.slice(start,i+1)); const high=Math.max(...closes.slice(start,i+1)); K[i]=(high-low)<1e-9?50:100*(closes[i]-low)/(high-low); }
+  for(let i=0;i<closes.length;i++){ const start=Math.max(0,i-d+1); const slice=K.slice(start,i+1).filter(v=>v!==null); D[i]=slice.length? slice.reduce((a,b)=>a+b,0)/slice.length : null; }
+  return {K,D};
+}
+
+/* ==== Added Indicators (VWAP, Bollinger, Ichimoku, Volume Profile) ==== */
+function VWAP(highs,lows,closes,vols){
+  const out=[]; let cumPV=0, cumV=0;
+  for(let i=0;i<closes.length;i++){
+    const typical = (highs[i]+lows[i]+closes[i])/3;
+    cumPV += typical * (vols[i]||0);
+    cumV += (vols[i]||0);
+    out.push(cumV>0? cumPV/cumV : null);
+  }
+  return out;
+}
+function Bollinger(closes,period=20,mult=2){
+  const mid = SMA(closes,period);
+  return closes.map((c,i)=>{ if(i<period-1) return null; const slice=closes.slice(i-period+1,i+1); const mean = mid[i]; const std = Math.sqrt(slice.reduce((a,b)=>a+Math.pow(b-mean,2),0)/slice.length); return {mid:mean,upper:mean+mult*std,lower:mean-mult*std}; });
+}
+function Ichimoku(highs,lows,closes){
+  const len = closes.length;
+  const conv = Array(len).fill(null), base = Array(len).fill(null), spanA = Array(len).fill(null), spanB = Array(len).fill(null), lagging = Array(len).fill(null);
+  for(let i=0;i<len;i++){
+    const s9 = Math.max(...highs.slice(Math.max(0,i-8),i+1)), l9 = Math.min(...lows.slice(Math.max(0,i-8),i+1));
+    conv[i] = (s9 + l9)/2;
+    const s26 = Math.max(...highs.slice(Math.max(0,i-25),i+1)), l26 = Math.min(...lows.slice(Math.max(0,i-25),i+1));
+    base[i] = (s26 + l26)/2;
+    spanA[i] = (conv[i] !== null && base[i] !== null) ? (conv[i]+base[i])/2 : null;
+    const s52 = Math.max(...highs.slice(Math.max(0,i-51),i+1)), l52 = Math.min(...lows.slice(Math.max(0,i-51),i+1));
+    spanB[i] = (s52 + l52)/2;
+    lagging[i] = (i-26)>=0? closes[i-26] : null;
+  }
+  return {conv,base,spanA,spanB,lagging};
+}
+function VolumeProfile(highs,lows,vols,bins=24){
+  const min = Math.min(...lows), max = Math.max(...highs);
+  const step = (max-min)/(bins||1) || 1;
+  const profile = Array(bins).fill(0);
+  for(let i=0;i<highs.length;i++){
+    const mid = (highs[i]+lows[i])/2;
+    const idx = Math.min(bins-1, Math.max(0, Math.floor((mid-min)/step)));
+    profile[idx] += vols[i]||0;
+  }
+  return profile.map((v,i)=>({price: min + i*step + step/2, volume: v}));
+}
+
+/* -------------------- Pattern detection -------------------- */
+function detectMorningEveningStar(opens, highs, lows, closes){
+  const patterns=[]; const last = closes.length-1; const checkIdx = last-1;
+  if(checkIdx>=2){
+    const o1=opens[checkIdx-2], c1=closes[checkIdx-2], o2=opens[checkIdx-1], c2=closes[checkIdx-1], o3=opens[checkIdx], c3=closes[checkIdx];
+    if(c1 < o1 && Math.abs(c2-o2) < (highs[checkIdx-1]-lows[checkIdx-1])*0.4 && c3 > o3 && c3 > (c1 + (o1-c1)*0.4)) patterns.push({type:'morning_star', idx:checkIdx, price:c3});
+    if(c1 > o1 && Math.abs(c2-o2) < (highs[checkIdx-1]-lows[checkIdx-1])*0.4 && c3 < o3 && c3 < (c1 - (c1-o1)*0.4)) patterns.push({type:'evening_star', idx:checkIdx, price:c3});
+  }
+  return patterns;
+}
+
+function findSwings(highs, lows, lookback=2){
+  const swings=[]; for(let i=lookback;i<highs.length-lookback;i++){ if(highs[i]>highs[i-1] && highs[i]>highs[i+1]) swings.push({type:'high', idx:i, price:highs[i]}); if(lows[i]<lows[i-1] && lows[i]<lows[i+1]) swings.push({type:'low', idx:i, price:lows[i]}); } return swings;
+}
+
+/* -------------------- State & UI helpers -------------------- */
+const storeBySymbol = new Map();
+const signals = new Map();
+let abort=false, autoInterval=null;
+function pillClass(s){ if(s==='long') return 'pill long'; if(s==='short') return 'pill short'; if(s==='queue') return 'pill.queue'; return 'pill neutral'; }
+function riskBadge(label){ if(label==='LOW') return `<span class="risk-low">Low</span>`; if(label==='MED') return `<span class="risk-med">Med</span>`; return `<span class="risk-high">High</span>`; }
+
+/* -------------------- Chart init -------------------- */
+let chart=null, candleSeries=null, ema34Series=null, ema90Series=null, vwapSeries=null, bbUpper=null, bbMid=null, bbLower=null, ichConv=null, ichBase=null, ichSpanA=null, ichSpanB=null;
+let indicatorChart=null, volumeSeries=null, stochKSeries=null, stochDSeries=null;
+
+function initChartsIfNeeded(){
+  if(!chart){
+    const chartEl = DOM('#chart');
+    chart = LightweightCharts.createChart(chartEl, {
+      width: chartEl.clientWidth, height:360,
+      layout:{backgroundColor:'#071024', textColor:'#cfeefc'}, rightPriceScale:{borderVisible:false}, timeScale:{borderVisible:false}
+    });
+    candleSeries = chart.addCandlestickSeries({ upColor:'#16a34a', downColor:'#ef4444', borderVisible:false, wickUpColor:'#16a34a', wickDownColor:'#ef4444' });
+    ema34Series = chart.addLineSeries({ color:'#38bdf8', lineWidth:2 });
+    ema90Series = chart.addLineSeries({ color:'#06b6d4', lineWidth:2 });
+    // indicator series
+    vwapSeries = chart.addLineSeries({ color:'#f59e0b', lineWidth:2 });
+    bbUpper = chart.addLineSeries({ color:'#60a5fa', lineWidth:1, lineStyle:2 });
+    bbMid = chart.addLineSeries({ color:'#93c5fd', lineWidth:1, lineStyle:2 });
+    bbLower = chart.addLineSeries({ color:'#60a5fa', lineWidth:1, lineStyle:2 });
+    ichConv = chart.addLineSeries({ color:'#ef4444', lineWidth:1 });
+    ichBase = chart.addLineSeries({ color:'#10b981', lineWidth:1 });
+    ichSpanA = chart.addLineSeries({ color:'#7c3aed', lineWidth:1 });
+    ichSpanB = chart.addLineSeries({ color:'#a78bfa', lineWidth:1 });
+  }
+  if(!indicatorChart){
+    const indEl = DOM('#indicatorChart');
+    indicatorChart = LightweightCharts.createChart(indEl, { width: indEl.clientWidth, height:120, layout:{backgroundColor:'#071024', textColor:'#cfeefc'}, rightPriceScale:{visible:false}, timeScale:{borderVisible:false} });
+    volumeSeries = indicatorChart.addHistogramSeries({ color:'#26a69a', priceFormat:{type:'volume'}, priceScaleId:'', scaleMargins:{top:0.1,bottom:0} });
+    stochKSeries = indicatorChart.addLineSeries({ color:'#22c55e', lineWidth:2, priceScaleId:'' });
+    stochDSeries = indicatorChart.addLineSeries({ color:'#f97316', lineWidth:2, priceScaleId:'' });
+  }
+}
+
+/* Volume Profile overlay drawing */
+function drawVolumeProfile(vpData){
+  const canvas = document.getElementById('vpOverlay');
+  if(!canvas || !chart) return;
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.getBoundingClientRect();
+  // handle DPR correctly
+  const DPR = window.devicePixelRatio || 1;
+  canvas.width = rect.width * DPR; canvas.height = rect.height * DPR;
+  canvas.style.width = rect.width + 'px'; canvas.style.height = rect.height + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,rect.width,rect.height);
+  if(!vpData || !vpData.length) return;
+  const maxVol = Math.max(...vpData.map(v=>v.volume));
+  const rightPadding = rect.width * 0.02;
+  const maxBar = rect.width * 0.22;
+  vpData.forEach(bucket=>{
+    if(!bucket.price || !bucket.volume) return;
+    const priceCoord = chart.priceScale('right').priceToCoordinate(bucket.price);
+    if(priceCoord===null || isNaN(priceCoord)) return;
+    const barLength = (bucket.volume/maxVol) * maxBar;
+    ctx.fillStyle = 'rgba(100,200,255,0.28)';
+    ctx.fillRect(rect.width - rightPadding - barLength, priceCoord - 3, barLength, 6);
+  });
+}
+
+/* -------------------- Render card & keterangan -------------------- */
+function renderCard(item){
+  if(String(item.signal).toLowerCase() === 'queue') return;
+  const el = DOM('#list');
+  const div = document.createElement('div'); div.className='coin';
+  const riskLabel = item.acc > 85 ? 'LOW' : (item.acc > 75 ? 'MED' : 'HIGH');
+  div.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>${item.symbol}</strong>
+      <span style="display:flex;align-items:center;gap:8px">
+        ${riskBadge(riskLabel)}
+        <span class="${pillClass(item.signal)}">${item.signal.toUpperCase()}</span>
+        <span class="exchange-badge">Binance</span>
+      </span>
+    </div>
+    <div class="small">Entry: ${fmt(item.entryPrice)} • Score: ${fmt(item.score,2)} • Acc: ${item.acc}%</div>
+    <div class="signal-desc">SL: ${fmt(item.sl)} • TP1: ${fmt(item.tp1)} • TP2: ${fmt(item.tp2)} • TP3: ${fmt(item.tp3)}</div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
+      <div class="link view-chart" data-s="${item.symbol}">Lihat chart</div>
+      <div class="link view-ket" data-k="${item.symbol}">Keterangan</div>
+      <a class="link" href="https://www.tradingview.com/chart/?symbol=BINANCE:${item.symbol}" target="_blank" title="TradingView"><img src="https://www.tradingview.com/static/images/" style="width:18px;height:18px"/></a>
+    </div>
+  `;
+  const kbox = document.createElement('div'); kbox.className='keterangan-inline'; kbox.style.display='none';
+  div.appendChild(kbox);
+  el.appendChild(div);
+
+  div.querySelector('.view-chart').onclick = (e)=>{ e.stopPropagation(); loadChartBySymbol(item.symbol); stopKlineSocket(); startKlineSocket(item.symbol, item.tf || '1h'); };
+  div.querySelector('.view-ket').onclick = (e)=>{ e.stopPropagation(); toggleKeteranganInline(item.symbol, kbox); };
+}
+
+/* keterangan builder with indicator detections */
+function toggleKeteranganInline(symbol, container){
+  const item = storeBySymbol.get(symbol);
+  if(!item) return alert('Data belum tersedia, jalankan scan ulang.');
+  if(container.style.display === 'none' || container.innerHTML.trim()===''){
+    let det = [];
+    if(item.candlestickPatterns && item.candlestickPatterns.length) det.push('Candlestick: '+ item.candlestickPatterns.map(p=>p.type).join(', '));
+    // VWAP
+    const vwapLast = item.vwap?.at(-1);
+    if(vwapLast) det.push('VWAP: '+(item.entryPrice > vwapLast ? 'Price above VWAP' : 'Price below VWAP'));
+    // Bollinger
+    const bbLast = item.bb?.at(-1);
+    if(bbLast){
+      if(item.entryPrice > bbLast.upper) det.push('BB: Price above upper band');
+      else if(item.entryPrice < bbLast.lower) det.push('BB: Price below lower band');
+      else det.push('BB: Price within bands');
+    }
+    // Ichimoku
+    const ichConv = item.ich?.conv?.at(-1), ichBase = item.ich?.base?.at(-1);
+    if(ichConv && ichBase) det.push('Ichimoku: '+(ichConv>ichBase?'Bullish (Tenkan>Kijun)':'Bearish (Tenkan<Kijun)'));
+    // Volume Profile
+    if(item.vp){
+      const topBucket = item.vp.reduce((a,b)=> b.volume > a.volume ? b : a, {volume:0});
+      det.push('Volume Profile peak ~ '+ (topBucket.price ? fmt(topBucket.price,2) : '-'));
+    }
+    // Stoch & RSI
+    const st = item.stoch && item.stoch.K ? item.stoch.K.at(-1) : null;
+    const rsi = item.rsi14 ? item.rsi14.at(-1) : null;
+    if(st!==null) det.push('Stoch K: '+ st.toFixed(1));
+    if(rsi!==null) det.push('RSI: '+ rsi.toFixed(1));
+
+    const mmTable = `
+      <table class="mm-table">
+        <tr><th colspan="5">TF ${ (item.tf||'1h').toUpperCase() } — Money Management</th></tr>
+        <tr><th>Level</th><th>Harga (Px)</th><th>RRR</th><th>RRR (%)</th><th>Keterangan</th></tr>
+        <tr><td>Entry</td><td>${fmt(item.entryPrice)}</td><td>—</td><td>—</td><td>Harga masuk</td></tr>
+        <tr><td>SL</td><td>${fmt(item.sl)}</td><td>—</td><td>—</td><td>Stop Loss</td></tr>
+        <tr><td>TP1</td><td>${fmt(item.tp1)}</td><td>—</td><td>—</td><td>Partial</td></tr>
+        <tr><td>TP2</td><td>${fmt(item.tp2)}</td><td>—</td><td>—</td><td>Main</td></tr>
+        <tr><td>TP3</td><td>${fmt(item.tp3)}</td><td>—</td><td>—</td><td>Runner</td></tr>
+      </table>
+    `;
+    container.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>Keterangan & MM — ${symbol}</strong><div><button class="copy-btn" id="copy-${symbol}">Copy</button><button class="copy-btn" id="save-${symbol}">Simpan History</button></div></div>
+      <div class="hr"></div>
+      <div style="margin-top:8px">${det.map(d=>'<div class="small">'+d+'</div>').join('')}</div>
+      <div class="hr"></div>
+      ${mmTable}
+    `;
+    container.style.display = 'block';
+    DOM(`#copy-${symbol}`).onclick = ()=>{ navigator.clipboard.writeText(container.innerText).then(()=>alert('Disalin ke clipboard')).catch(()=>alert('Gagal')); };
+    DOM(`#save-${symbol}`).onclick = ()=>{ appendHistory({ time:new Date().toISOString(), symbol, tf:item.tf, result: item.result ? item.result.type : 'open' }); alert('Disimpan ke history'); };
+  } else {
+    container.style.display='none'; container.innerHTML='';
+  }
+}
+
+/* -------------------- Load chart by symbol -------------------- */
+function clearPriceLines(){
+  try{ candleSeries && candleSeries.removeAllPriceLines && candleSeries.removeAllPriceLines(); }catch(e){}
+}
+function recreateCharts(){
+  try{ if(chart) chart.remove(); }catch(e){}
+  try{ if(indicatorChart) indicatorChart.remove(); }catch(e){}
+  chart=null; candleSeries=null; ema34Series=null; ema90Series=null; vwapSeries=null; bbUpper=null; bbMid=null; bbLower=null; ichConv=null; ichBase=null; ichSpanA=null; ichSpanB=null; indicatorChart=null; volumeSeries=null; stochKSeries=null; stochDSeries=null;
+  initChartsIfNeeded();
+}
+
+function loadChartBySymbol(symbol){
+  const item = storeBySymbol.get(symbol);
+  if(!item) return alert('Data belum tersedia, jalankan scan ulang.');
+  recreateCharts();
+  // candle data
+  const data = item.closes.map((c,i)=> ({ time: Math.floor(item.times[i]), open: item.opens[i], high: item.highs[i], low: item.lows[i], close: item.closes[i] }) );
+  candleSeries.setData(data);
+  // EMA
+  const ema34Data = item.ema34.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean);
+  const ema90Data = item.ema90.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean);
+  if(ema34Data.length) ema34Series.setData(ema34Data);
+  if(ema90Data.length) ema90Series.setData(ema90Data);
+  // VWAP
+  if(DOM('#showVWAP').checked){
+    const v = (item.vwap||[]).map((val,i)=> val? {time:Math.floor(item.times[i]), value: val}:null).filter(Boolean);
+    vwapSeries.setData(v);
+  } else vwapSeries.setData([]);
+  // Bollinger
+  if(DOM('#showBB').checked && item.bb){
+    const u = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.upper}:null).filter(Boolean);
+    const m = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.mid}:null).filter(Boolean);
+    const l = item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value: b.lower}:null).filter(Boolean);
+    bbUpper.setData(u); bbMid.setData(m); bbLower.setData(l);
+  } else { bbUpper.setData([]); bbMid.setData([]); bbLower.setData([]); }
+  // Ichimoku
+  if(DOM('#showIchimoku').checked && item.ich){
+    ichConv.setData(item.ich.conv.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichBase.setData(item.ich.base.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichSpanA.setData(item.ich.spanA.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+    ichSpanB.setData(item.ich.spanB.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+  } else { ichConv.setData([]); ichBase.setData([]); ichSpanA.setData([]); ichSpanB.setData([]); }
+  // indicator panel
+  const volData = item.vols.map((v,i)=> ({ time: Math.floor(item.times[i]), value: v, color: item.closes[i] >= item.opens[i] ? '#16a34a' : '#ef4444' }));
+  volumeSeries.setData(volData);
+  const stK = item.stoch.K.map((v,i)=> v!==null? {time:Math.floor(item.times[i]), value:v} : null).filter(Boolean);
+  const stD = item.stoch.D.map((v,i)=> v!==null? {time:Math.floor(item.times[i]), value:v} : null).filter(Boolean);
+  if(DOM('#showStoch').checked){ stochKSeries.setData(stK); stochDSeries.setData(stD); } else { stochKSeries.setData([]); stochDSeries.setData([]); }
+  // Price lines
+  clearPriceLines();
+  try{
+    if(item.entryPrice) candleSeries.createPriceLine({
+    price: item.entryPrice,
+    color:'#3b82f6',
+    lineWidth:1,
+    axisLabelVisible:true,
+    title:'ENTRY'
+  });
+  if(item.sl) candleSeries.createPriceLine({ price: item.sl, color:'#ef4444', lineWidth:1, axisLabelVisible:true, title:'SL' });
+    if(item.tp1) candleSeries.createPriceLine({ price: item.tp1, color:'#a7f3d0', lineWidth:1, title:'TP1' });
+    if(item.tp2) candleSeries.createPriceLine({ price: item.tp2, color:'#6ee7b7', lineWidth:1, title:'TP2' });
+    if(item.tp3) candleSeries.createPriceLine({ price: item.tp3, color:'#22c55e', lineWidth:1, title:'TP3' });
+  }catch(e){}
+  // zones
+  if(DOM('#showZones').checked){
+    const look = Math.max(20, parseInt(DOM('#srCandles').value || 100));
+    const highSR = item.highSR, lowSR = item.lowSR;
+    try{
+      const supplySeries = chart.addLineSeries({ color:'rgba(239,68,68,0.18)', lineWidth: 30, lastValueVisible:false });
+      const demandSeries = chart.addLineSeries({ color:'rgba(34,197,94,0.18)', lineWidth: 30, lastValueVisible:false });
+      supplySeries.setData([{ time: Math.floor(item.times[Math.max(0,item.times.length - look)] || item.times[0]), value: highSR }, { time: Math.floor(item.times[item.times.length-1]), value: highSR }]);
+      demandSeries.setData([{ time: Math.floor(item.times[Math.max(0,item.times.length - look)] || item.times[0]), value: lowSR }, { time: Math.floor(item.times[item.times.length-1]), value: lowSR }]);
+    }catch(e){}
+  }
+  // patterns markers
+  if(DOM('#showAutoPattern').checked && item.candlestickPatterns && item.candlestickPatterns.length){
+    const markers = item.candlestickPatterns.map(p => ({ time: Math.floor(item.times[p.idx]), position: p.type==='morning_star'?'belowBar':'aboveBar', color: p.type==='morning_star'?'#22c55e':'#ef4444', shape: p.type==='morning_star'?'arrowUp':'arrowDown', text: p.type==='morning_star'?'Morning Star':'Evening Star'}));
+    candleSeries.setMarkers(markers);
+  }
+  // draw VP overlay
+  if(DOM('#showVolProfile').checked && item.vp) drawVolumeProfile(item.vp);
+  else drawVolumeProfile(null);
+  // info
+  DOM('#chartInfo').innerText = `${symbol} • Entry ${fmt(item.entryPrice)} • SL ${fmt(item.sl)} • TP1 ${fmt(item.tp1)} • TP2 ${fmt(item.tp2)}`;
+  DOM('#analysis').innerText = `Score: ${item.score} • Acc ${item.acc}% • Side: ${item.signal}`;
+}
+
+/* -------------------- Analysis core (fetch klines & compute indicators) -------------------- */
+function mapTfToBinance(tf){ const m={'1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','1d':'1d'}; return m[tf]||'1h'; }
+async function fetchJson(url){ const r = await fetch(url); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }
+
+async function analyzeSymbol(symbol, tf='1h', limit=500){
+  try{
+    // Parameters
+    const atrP = Math.max(2, parseInt(DOM('#atrPeriod')?.value || 14));
+    const srCandles = Math.max(20, parseInt(DOM('#srCandles')?.value || 100));
+    const tp1Offset = parseFloat(DOM('#tp1Offset')?.value || 0.20);
+    const tp2Offset = parseFloat(DOM('#tp2Offset')?.value || 0.10);
+    const tp3Offset = parseFloat(DOM('#tp3Offset')?.value || 0.00);
+
+    // helper to fetch klines for a given interval
+    async function fetchKlinesFor(interval, lim){
+      const url = `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=${Math.max(lim, srCandles+50)}`;
+      try{ const raw = await fetchJson(url); return Array.isArray(raw) ? raw : null; } catch(e){ return null; }
+    }
+
+    // We'll use three TFs: 4h (trend), 1h (confirmation), 15m (timing)
+    const tfs = { trend: '4h', confirm: '1h', entry: '15m' };
+    const kl_trend = await fetchKlinesFor(tfs.trend, 500);
+    const kl_conf  = await fetchKlinesFor(tfs.confirm, 500);
+    const kl_entry = await fetchKlinesFor(tfs.entry, 500);
+
+    if(!kl_trend || !kl_conf || !kl_entry) return null;
+
+    // parse helper
+    const parse = raw => {
+      const opens = raw.map(r=>+r[1]), highs = raw.map(r=>+r[2]), lows = raw.map(r=>+r[3]), closes = raw.map(r=>+r[4]), vols = raw.map(r=>+r[5]||0), times = raw.map(r=>Math.floor(r[0]/1000));
+      return {opens, highs, lows, closes, vols, times};
+    };
+
+    const d_trend = parse(kl_trend), d_conf = parse(kl_conf), d_entry = parse(kl_entry);
+
+    // indicators for each tf
+    const ema34_tr = EMA(d_trend.closes,34), ema89_tr = EMA(d_trend.closes,89), rsi_tr = RSI(d_trend.closes,14);
+    const ema34_cf = EMA(d_conf.closes,34),  ema89_cf = EMA(d_conf.closes,89),  rsi_cf = RSI(d_conf.closes,14);
+    const ema34_en = EMA(d_entry.closes,34), ema89_en = EMA(d_entry.closes,89), rsi_en = RSI(d_entry.closes,14);
+
+    const st_en = stochasticK(d_entry.closes,14,3);
+    const atr_en = ATR(d_entry.highs, d_entry.lows, d_entry.closes, atrP);
+    const atrVal = atr_en.at(-1) || 0;
+
+    // trend direction based on 4h
+    const last_tr_idx = d_trend.closes.length - 1;
+    const trendDir = (ema34_tr[last_tr_idx] && ema89_tr[last_tr_idx] && ema34_tr[last_tr_idx] > ema89_tr[last_tr_idx]) ? 'up' : 'down';
+
+    // confirmation on 1h: must align with trend
+    const last_cf_idx = d_conf.closes.length - 1;
+    const confDir = (ema34_cf[last_cf_idx] && ema89_cf[last_cf_idx] && ema34_cf[last_cf_idx] > ema89_cf[last_cf_idx]) ? 'up' : 'down';
+
+    // entry timing on 15m: look for stochastic reversal + RSI extreme
+    const last_en_idx = d_entry.closes.length - 1;
+    const stK = st_en.K[last_en_idx] || 50;
+    const stD = st_en.D[last_en_idx] || 50;
+    const stPrevK = st_en.K[Math.max(0, last_en_idx-1)] || stK;
+    const stCrossUp = (stPrevK < stD) && (stK > stD);
+    const stCrossDown = (stPrevK > stD) && (stK < stD);
+
+    // scoring system: require alignment across TFs
+    let score = 0;
+    // trend alignment
+    if(confDir === trendDir) score += 2; // strong weight for multi-TF alignment
+    // momentum confirmation (RSI)
+    const rsi_cf_val = rsi_cf[last_cf_idx] || 50;
+    if(trendDir === 'up' && rsi_cf_val < 55) score += 1;
+    if(trendDir === 'down' && rsi_cf_val > 45) score += 1;
+    // entry timing (stochastic + RSI on entry TF)
+    const rsi_en_val = rsi_en[last_en_idx] || 50;
+    if(trendDir === 'up' && stK < 30 && stCrossUp && rsi_en_val < 50) score += 2;
+    if(trendDir === 'down' && stK > 70 && stCrossDown && rsi_en_val > 50) score += 2;
+    // volume spike on entry TF (simple estimation using avg of recent vols)
+    const volNow = d_entry.vols[last_en_idx] || 0;
+    const volAvg = d_entry.vols.slice(Math.max(0, d_entry.vols.length-20)).reduce((a,b)=>a+b,0)/Math.min(20, d_entry.vols.length) || 0;
+    if(volNow > volAvg * 1.4) score += 1;
+
+    // decide final signal: require score >= 4 (selective)
+    let signal = 'queue';
+    if(score >= 4) signal = (trendDir === 'up') ? 'long' : 'short';
+
+    // determine entry price (use close of entry TF), SL/TP using ATR on entry TF
+    const entryPrice = d_entry.closes[last_en_idx];
+    let sl, tp1, tp2, tp3;
+    if(signal === 'long'){
+      sl  = entryPrice - atrVal * 1.5;
+      tp1 = entryPrice + atrVal * 1.5;
+      tp2 = entryPrice + atrVal * 3;
+      tp3 = entryPrice + atrVal * 5;
+    } else if(signal === 'short'){
+      sl  = entryPrice + atrVal * 1.5;
+      tp1 = entryPrice - atrVal * 1.5;
+      tp2 = entryPrice - atrVal * 3;
+      tp3 = entryPrice - atrVal * 5;
+    } else {
+      // queue fallback values
+      sl  = entryPrice - atrVal;
+      tp1 = entryPrice + atrVal;
+      tp2 = entryPrice + atrVal * 1.5;
+      tp3 = entryPrice + atrVal * 2;
+    }
+
+    // ensure SL/TP sensible relative to entry (fix tiny floats)
+    function ensureConsistency(entryP, slP, tpP, dir){
+      if(!entryP || !slP || !tpP) return {sl: slP, tp1: tpP};
+      if(dir === 'long' && slP >= entryP){ slP = entryP - Math.abs(atrVal || entryP*0.002); }
+      if(dir === 'short' && slP <= entryP){ slP = entryP + Math.abs(atrVal || entryP*0.002); }
+      return { sl: slP, tp1: tpP };
+    }
+    const fixed = ensureConsistency(entryPrice, sl, tp1, signal);
+    sl = fixed.sl; tp1 = fixed.tp1;
+
+    // compute RRR and require min ratio
+    const rrr1 = calcRRR(entryPrice, sl, tp1);
+    const rrr2 = calcRRR(entryPrice, sl, tp2);
+    const rrr3 = calcRRR(entryPrice, sl, tp3);
+
+    // if RRR main (tp2) too low (<2), demote to queue
+    if(signal !== 'queue' && (rrr2 === null || rrr2 < 2)){
+      signal = 'queue';
+    }
+
+    // package item (keep raw series for chart)
+    return {
+      symbol, tf: tfs.confirm, entryIndex: last_en_idx, entryPrice, sl, tp1, tp2, tp3, rrr: rrr2, rrr1, rrr2, rrr3,
+      signal, score, acc: Math.round(Math.min(98, Math.max(30, 50 + (score-2)*8))),
+      opens: d_entry.opens, highs: d_entry.highs, lows: d_entry.lows, closes: d_entry.closes, vols: d_entry.vols, times: d_entry.times,
+      ema34: ema34_en, ema90: ema89_en, stoch: st_en, rsi14: rsi_en, atrSeries: atr_en, highSR: Math.max(...d_entry.highs.slice(-Math.min(100,d_entry.highs.length))), lowSR: Math.min(...d_entry.lows.slice(-Math.min(100,d_entry.lows.length)))
+    };
+  }catch(e){ console.warn('analyzeSymbol err', e); return null; }
+}
+
+/* -------------------- Utility -------------------- */
+function calcRRR(entry, stop, tp){ let risk = Math.abs(entry - stop); let reward = Math.abs(tp - entry); if(risk < 1e-9) risk = 1e-9; return reward / risk; }
+
+/* -------------------- Scan & UI loop -------------------- */
+function initPie(){ updatePie(); }
+function updatePie(){
+  try{
+    const canvas = DOM('#winratePie'), legend = DOM('#winrateLegend');
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const coins = Array.from(storeBySymbol.keys()).filter(sym=>{ const s = signals.get(sym); return !(s && s.state==='queue'); });
+    const slices = []; const statusColor = { waiting:'#6b7280', win:'#16a34a', loss:'#ef4444' };
+    for(const sym of coins){
+      const stObj = signals.get(sym); const st = stObj? (stObj.state || 'waiting') : 'waiting';
+      slices.push({ symbol: sym, status: st, color: statusColor[st] || '#9ca3af' });
+    }
+    const DPR = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth * DPR || 200 * DPR, H = W;
+    canvas.width = W; canvas.height = H; ctx.clearRect(0,0,W,H);
+    const cx = W/2, cy = H/2, r = Math.min(W,H)/2 * 0.9;
+    if(slices.length===0){ ctx.fillStyle='#0b1726'; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fill(); if(legend) legend.innerHTML='<div class="muted">No Data</div>'; return; }
+    let start = -Math.PI/2; const sliceAngle = Math.PI*2 / slices.length;
+    if(legend) legend.innerHTML='';
+    for(let i=0;i<slices.length;i++){
+      const s = slices[i]; const end = start + sliceAngle;
+      ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,start,end); ctx.closePath(); ctx.fillStyle = s.color; ctx.fill(); ctx.strokeStyle = '#071024'; ctx.lineWidth = Math.max(2,DPR); ctx.stroke();
+      const mid = (start+end)/2; const lx = cx + Math.cos(mid) * (r*0.5); const ly = cy + Math.sin(mid) * (r*0.5);
+      ctx.fillStyle = '#e6f2ff'; ctx.font = (12*DPR)+'px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(s.symbol.replace(/USDT$/,''), lx, ly);
+      if(legend){ const badge = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="width:12px;height:12px;border-radius:3px;background:'+s.color+'"></div><div style="flex:1"><strong>'+s.symbol+'</strong><div class="small muted">'+s.status.toUpperCase()+'</div></div></div>'; legend.innerHTML += badge; }
+      start = end;
+    }
+  }catch(e){ logLine('updatePie err: '+(e&&e.message?e.message:e)); }
+}
+
+DOM('#startBtn').addEventListener('click', ()=>{ DOM('#startBtn').disabled = true; startScan(true); });
+DOM('#stopBtn').addEventListener('click', ()=>{ stopScan(); DOM('#startBtn').disabled = false; DOM('#status').innerText='Stopped'; });
+DOM('#clearHistBtn').addEventListener('click', ()=>{ if(confirm('Kosongkan history?')){ localStorage.removeItem(HIST_KEY); updateHiddenHistory(); logLine('History cleared'); } });
+DOM('#exportBtn').addEventListener('click', ()=>{ const h=getHistory(); const blob=new Blob([JSON.stringify(h,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='zain_history.json'; a.click(); URL.revokeObjectURL(a.href); });
+
+async function startScan(enableAuto=false){
+  try{
+    abort=false; DOM('#status').innerText='Scanning...'; logLine('Scan start (Binance)');
+    initPie(); DOM('#list').innerHTML=''; storeBySymbol.clear(); signals.clear();
+    const tfs = DOM('#tf') ? [...DOM('#tf').selectedOptions].map(o=>o.value) : ['1h'];
+    const topN = Math.max(5, Math.min(200, +DOM('#topN').value || 40));
+    const AUTO_MS = Math.max(1, +DOM('#autoMin').value || 7) * 60 * 1000;
+    // fetch tickers
+    const bin = await fetchJson('https://fapi.binance.com/fapi/v1/ticker/24hr');
+    if(!Array.isArray(bin) || bin.length===0){ DOM('#status').innerText='Fetch tickers failed'; DOM('#startBtn').disabled=false; return; }
+    let merged = bin.filter(t=>t.symbol && t.symbol.endsWith('USDT')).map(t=>({symbol:t.symbol, quoteVolume:+t.quoteVolume||0}));
+    merged.sort((a,b)=>b.quoteVolume-a.quoteVolume);
+    const coins = merged.slice(0, topN);
+    for(const c of coins){
+      if(abort) break;
+      const sym = c.symbol;
+      try{
+        const item = await analyzeMultiTf(sym, tfs);
+        if(!item){ logLine(`${sym}: insufficient data`); continue; }
+        if(String(item.signal).toLowerCase()==='queue'){ logLine(`${sym} skipped (queue)`); continue; }
+        if(item.acc < 70){ logLine(`${sym} skipped (acc ${item.acc})`); continue; }
+        storeBySymbol.set(sym, item);
+        signals.set(sym, { state:'waiting' });
+        if(item.result){ const label = item.result.type==='TP' ? (item.result.level||'TP') : 'SL'; appendHistory({ time:new Date().toISOString(), symbol:sym, tf:item.tf, result:label }); signals.set(sym, {state: item.result.type==='TP' ? 'win' : 'loss'}); showNotif(sym, item.result.type==='TP' ? 'tp' : 'sl', `${sym} historical ${label}`); }
+        renderCard(item); updatePie(); updateKPIs(); await new Promise(r=>setTimeout(r,120));
+      }catch(e){ console.warn('scan coin err', e); }
+    }
+    DOM('#status').innerText='Scan complete'; DOM('#startBtn').disabled=false;
+    if(enableAuto){ if(autoInterval) clearInterval(autoInterval); autoInterval = setInterval(()=>{ if(abort){ clearInterval(autoInterval); autoInterval=null; return; } logLine('Auto-monitor check'); checkLivePrices(); }, AUTO_MS); logLine('Auto-monitor enabled'); }
+  }catch(e){ logLine('startScan err: '+(e&&e.message?e.message:e)); DOM('#startBtn').disabled=false; DOM('#status').innerText='Error'; }
+}
+
+function stopScan(){ abort=true; if(autoInterval) clearInterval(autoInterval); autoInterval=null; logLine('Scan stopped'); }
+
+/* Multi-TF analyzer */
+async function analyzeMultiTf(symbol, tfs=['1h']){
+  const results=[];
+  for(const tf of tfs){ const r = await analyzeSymbol(symbol, tf, 500); if(r) results.push(r); }
+  if(results.length===0) return null;
+  let final='queue'; if(results.length>1){ const dirs=results.map(r=>r.signal); const allLong=dirs.every(d=>d==='long'); const allShort=dirs.every(d=>d==='short'); if(allLong) final='long'; if(allShort) final='short'; } else final = results[0].signal;
+  const main = results[0]; main.multi = results; main.signal = final;
+  return main;
+}
+
+/* -------------------- Live price checks -------------------- */
+async function checkLivePrices(){
+  try{
+    const opens = Array.from(signals.entries()).filter(([sym,s])=> s.state==='waiting' || s.state==='open').map(([sym])=>sym);
+    if(opens.length===0){ logLine('No open signals'); return; }
+    for(const sym of opens){
+      try{
+        const p = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`);
+        const price = +p.price;
+        const it = storeBySymbol.get(sym);
+        if(!it) continue;
+        if(it.signal==='long'){
+          if(price >= it.tp1 || price >= it.tp2 || price >= it.tp3){ logLine(sym+' TP hit live @'+price); playBeep(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'TP'}); signals.set(sym,{state:'win'}); showNotif(sym,'tp', `${sym} TP hit @${price}`); }
+          else if(price <= it.sl){ logLine(sym+' SL hit live @'+price); playAlarm(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'SL'}); signals.set(sym,{state:'loss'}); showNotif(sym,'sl', `${sym} SL hit @${price}`); }
+        } else if(it.signal==='short'){
+          if(price <= it.tp1 || price <= it.tp2 || price <= it.tp3){ logLine(sym+' TP hit live @'+price); playBeep(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'TP'}); signals.set(sym,{state:'win'}); showNotif(sym,'tp', `${sym} TP hit @${price}`); }
+          else if(price >= it.sl){ logLine(sym+' SL hit live @'+price); playAlarm(); appendHistory({time:new Date().toISOString(), symbol:sym, tf:it.tf, result:'SL'}); signals.set(sym,{state:'loss'}); showNotif(sym,'sl', `${sym} SL hit @${price}`); }
+        }
+        updatePie(); updateKPIs();
+      }catch(e){ console.warn('live check err', e); }
+    }
+  }catch(e){ console.warn(e); }
+}
+
+/* Notifications & audio */
+function playBeep(){ try{ const b = DOM('#alarmBeep'); b.currentTime=0; b.play().catch(()=>{}); }catch(e){} }
+function playAlarm(){ try{ const a = DOM('#alarmAudio'); a.currentTime=0; a.play().catch(()=>{}); }catch(e){} }
+function showNotif(symbol, type, text){ const layer = DOM('#notifLayer'); if(!layer) return; const n = document.createElement('div'); n.className='notify '+(type==='tp'?'tp':'sl'); n.innerText = `${symbol} • ${text}`; layer.appendChild(n); setTimeout(()=> n.remove(), 8000); }
+
+/* -------------------- WebSocket kline (per-symbol live) -------------------- */
+let _klineSocket = null, _activeKlineSymbol = null, _activeKlineTf = null;
+function stopKlineSocket(){ if(_klineSocket){ try{ _klineSocket.close(); }catch(e){} _klineSocket=null; _activeKlineSymbol=null; _activeKlineTf=null; logLine('Kline socket stopped'); } }
+function startKlineSocket(symbol, tf){
+  try{
+    if(_klineSocket && _activeKlineSymbol===symbol && _activeKlineTf===tf) return;
+    stopKlineSocket();
+    const interval = mapTfToBinance(tf);
+    const stream = `${symbol.toLowerCase()}@kline_${interval}`;
+    const url = `wss://fstream.binance.com/ws/${stream}`;
+    _klineSocket = new WebSocket(url);
+    _activeKlineSymbol = symbol; _activeKlineTf = tf;
+    logLine('Opening kline socket ' + stream);
+    _klineSocket.onmessage = (evt)=>{
+      try{
+        const payload = JSON.parse(evt.data); if(!payload || !payload.k) return;
+        const k = payload.k; const start = Math.floor(k.t/1000); const open=+k.o, high=+k.h, low=+k.l, close=+k.c; const isFinal = !!k.x;
+        const point = { time:start, open, high, low, close };
+        if(candleSeries) try{ candleSeries.update(point); }catch(e){}
+        const item = storeBySymbol.get(symbol);
+        if(item){
+          if(isFinal){ item.times.push(start); item.opens.push(open); item.highs.push(high); item.lows.push(low); item.closes.push(close); }
+          else {
+            const li = item.times.length-1;
+            if(li>=0 && item.times[li]===start){ item.opens[li]=open; item.highs[li]=high; item.lows[li]=low; item.closes[li]=close; } else { item.times.push(start); item.opens.push(open); item.highs.push(high); item.lows.push(low); item.closes.push(close); }
+          }
+          item.ema34 = EMA(item.closes,34); item.ema90 = EMA(item.closes,90); item.stoch = stochasticK(item.closes,5,3); item.rsi14 = RSI(item.closes,14); item.atrSeries = ATR(item.highs, item.lows, item.closes, Math.max(2, parseInt(DOM('#atrPeriod').value||14)));
+          // update overlay & indicators
+          if(DOM('#showVWAP').checked) vwapSeries.setData((item.vwap||[]).map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean));
+          if(DOM('#showBB').checked && item.bb){ bbUpper.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.upper}:null).filter(Boolean)); bbMid.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.mid}:null).filter(Boolean)); bbLower.setData(item.bb.map((b,i)=> b? {time:Math.floor(item.times[i]), value:b.lower}:null).filter(Boolean)); }
+          if(DOM('#showIchimoku').checked && item.ich){ ichConv.setData(item.ich.conv.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichBase.setData(item.ich.base.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichSpanA.setData(item.ich.spanA.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); ichSpanB.setData(item.ich.spanB.map((v,i)=> v? {time:Math.floor(item.times[i]), value:v}:null).filter(Boolean)); }
+          if(DOM('#showVolProfile').checked && item.vp) drawVolumeProfile(item.vp); else drawVolumeProfile(null);
+          if(item.candlestickPatterns && item.candlestickPatterns.length){
+            const markers = item.candlestickPatterns.map(p => ({ time: Math.floor(item.times[p.idx]), position: p.type === 'morning_star' ? 'belowBar' : 'aboveBar', color: p.type==='morning_star'?'#22c55e':'#ef4444', shape: p.type==='morning_star'?'arrowUp':'arrowDown', text: p.type==='morning_star'?'Morning Star':'Evening Star' }));
+            candleSeries.setMarkers(markers);
+          }
+        }
+        DOM('#chartInfo').innerText = `${symbol} • Live kline ${isFinal ? 'closed' : 'updating'}`;
+      }catch(err){ console.warn('kline ws parse err', err); }
+    };
+    _klineSocket.onopen = ()=> logLine('Kline WS connected');
+    _klineSocket.onclose = ()=> { logLine('Kline WS closed'); _klineSocket=null; _activeKlineSymbol=null; _activeKlineTf=null; };
+    _klineSocket.onerror = e => console.warn('kline ws err', e);
+  }catch(e){ console.warn('startKlineSocket err', e); }
+}
+
+/* -------------------- KPIs -------------------- */
+function updateKPIs(){ try{ const k = DOM('#kpis'); if(!k) return; const total = storeBySymbol.size; const waiting = Array.from(signals.values()).filter(s=>s.state==='waiting').length; const win = Array.from(signals.values()).filter(s=>s.state==='win').length; const loss = Array.from(signals.values()).filter(s=>s.state==='loss').length; k.innerHTML = `<div class="box small muted">Total ${total}</div><div class="box small muted">Waiting ${waiting}</div><div class="box small muted">Win ${win}</div><div class="box small muted">Loss ${loss}</div>`; }catch(e){} }
+
+/* -------------------- Utilities & init -------------------- */
+function showAllIndicatorsToggle(val){
+  DOM('#showVWAP').checked = val; DOM('#showBB').checked = val; DOM('#showIchimoku').checked = val; DOM('#showVolProfile').checked = val; }
+DOM('#themeSelect').addEventListener('change', ()=>{ /* theme switch placeholder */ });
+window.addEventListener('load', ()=>{ initChartsIfNeeded(); loadScrib(); updateHiddenHistory(); logLine('UI ready'); });
+
+} catch(e){
+  const l = document.getElementById('log'); if(l) l.innerText += 'FATAL: ' + (e && e.message ? e.message : e) + '\\n'; console.error(e);
+}
+</script>
+</body>
+</html>
